@@ -123,9 +123,31 @@ const champions = raw.data_champions.map((c) => {
     if (k >= 0) hitCount[k]++;
   }
   if (hitCount.some(Boolean)) rec.h = hitCount;
+  // What synergies give this champion: [ability, type, target, synergy],
+  // [immunity code, synergy], [countered ability, synergy].
+  const pair = (vals, map, extra) => (vals || []).map((v, i) => [...(extra ? [v, ...extra(i)] : [v]), map[i]]);
+  if ((c.synergy_ability || []).length) rec.sa = pair(c.synergy_ability, c.synergy_ability_map, (i) => (c.synergy_ability_type[i] || [0, 0]).map(Number));
+  if ((c.synergy_immune || []).length) rec.si = pair(c.synergy_immune, c.synergy_immune_map);
+  if ((c.synergy_xability || []).length) rec.sx = pair(c.synergy_xability, c.synergy_xability_map);
   rec.d = toISO(c.date);
   return rec;
 });
+
+// Synergies that grant abilities, immunities or counters (stat-only ones are
+// left out). Each is listed on its owner with a group of possible partners; a
+// champion gets its grant when it's the owner and any partner is on the team,
+// or it's a partner and the owner is on the team.
+// { id: { n: name, l: [[owner, [partners]], ...] } }
+const granting = new Set(champions.flatMap((c) => [...(c.sa || []).map((x) => x[3]), ...(c.si || []).map((x) => x[1]), ...(c.sx || []).map((x) => x[1])]));
+const synergyName = new Map((raw.data_synergy || []).map((x) => [Number(x.id), x.name]));
+const synergies = {};
+for (const c of raw.data_champions) {
+  (c.synergy || []).forEach((group, i) => {
+    const sid = (c.synergy_map || [])[i];
+    if (!granting.has(sid)) return;
+    (synergies[sid] ||= { n: synergyName.get(sid) || `Synergy ${sid}`, l: [] }).l.push([c.id, group]);
+  });
+}
 
 // Reverse index: who mcoc.gg lists as counters for each defender.
 const counteredBy = {};
@@ -140,6 +162,7 @@ const out = {
     builtAt: new Date().toISOString(),
     champions: champions.length,
     immunityRules: Object.keys(immunityRules).length,
+    synergies: Object.keys(synergies).length,
     newest: champions.reduce((a, b) => (a.d > b.d ? a : b)).n,
   },
   classes,
@@ -147,6 +170,7 @@ const out = {
   immunities,
   tags,
   immunityRules,
+  synergies,
   champions,
 };
 

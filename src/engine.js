@@ -170,6 +170,81 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     if (!RULES.I14) purify = legacyPurify(ai);
     return { full: ai.imCodes.has("I45"), partial: ai.imCodes.has("I45C") || ai.imCodes.has("T1"), purify };
   }
+  // ---------- synergies ----------
+  // db.synergies: { id: { n: name, l: [[owner, [partners]]] } }; champions carry
+  // what each synergy grants them (sa abilities, si immunities, sx counters).
+  const SYN = db.synergies || {};
+  const synOf = new Map(); // champ id -> Map(synergy id -> { abil: [[id, type, target]], imm: [codes], xa: [ids] })
+  for (const c of db.champions) {
+    const m = new Map();
+    const get = (sid) => m.get(sid) || m.set(sid, { abil: [], imm: [], xa: [] }).get(sid);
+    for (const [id, type, target, sid] of c.sa || []) get(sid).abil.push([id, type, target]);
+    for (const [code, sid] of c.si || []) get(sid).imm.push(code);
+    for (const [id, sid] of c.sx || []) get(sid).xa.push(id);
+    synOf.set(c.id, m);
+  }
+  // A synergy is on for a champion when it owns it and a listed partner is on
+  // the team, or it's a listed partner and the owner is on the team.
+  function synergyActive(id, sid, team) {
+    for (const [owner, group] of (SYN[sid] && SYN[sid].l) || []) {
+      if (owner === id && group.some((g) => g !== id && team.has(g))) return true;
+      if (owner !== id && group.includes(id) && team.has(owner)) return true;
+    }
+    return false;
+  }
+  const activeSynergies = (id, team) => [...synOf.get(id).keys()].filter((sid) => synergyActive(id, sid, team));
+  // Champions who would switch a synergy on for this champion.
+  function synergyPartners(id, sid) {
+    const out = new Set();
+    for (const [owner, group] of (SYN[sid] && SYN[sid].l) || []) {
+      if (owner === id) group.forEach((g) => g !== id && out.add(g));
+      else if (group.includes(id)) out.add(owner);
+    }
+    return out;
+  }
+  // "Armor Break; immune to Bleed; counters Evade"
+  function synergyGrants(id, sid) {
+    const g = synOf.get(id).get(sid);
+    if (!g) return "";
+    return [
+      g.abil.length ? [...new Set(g.abil.map(([a]) => abilityName(a)))].join(", ") : "",
+      g.imm.length ? "immune to " + [...new Set(g.imm.map((x) => { const r = db.immunities[x]; return r ? r.n + (r.q ? ` (${(r.note || r.q).toLowerCase()})` : "") : x; }))].join(", ") : "",
+      g.xa.length ? "counters " + [...new Set(g.xa.map(abilityName))].join(", ") : "",
+    ].filter(Boolean).join("; ");
+  }
+  // A champion's kit with some synergies switched on.
+  const withCache = new Map();
+  function infoWith(id, sids) {
+    if (!sids || !sids.length) return info.get(id);
+    const key = id + "|" + [...sids].sort((a, b) => a - b).join(",");
+    if (withCache.has(key)) return withCache.get(key);
+    const b = info.get(id);
+    const x = { ...b, abil: new Set(b.abil), fullImm: new Set(b.fullImm), partImm: new Set(b.partImm), imCodes: new Set(b.imCodes),
+      inflicts: new Map(b.inflicts), debuffBases: new Set(b.debuffBases), otherDebuffs: [...b.otherDebuffs], xa: new Set(b.xa) };
+    for (const sid of sids) {
+      const g = synOf.get(id).get(sid);
+      if (!g) continue;
+      for (const [aid, type, target] of g.abil) {
+        x.abil.add(aid);
+        if (target !== 2) continue;
+        const imm = db.abilities[aid] && db.abilities[aid].imm;
+        const base = imm ? (db.immunities[imm] ? db.immunities[imm].base : imm) : null;
+        if (base && (isDebuffType(type) || !x.inflicts.has(base))) x.inflicts.set(base, aid);
+        if (isDebuffType(type)) { if (base) x.debuffBases.add(base); else x.otherDebuffs.push(aid); }
+      }
+      for (const code of g.imm) {
+        const rec = db.immunities[code];
+        if (!rec) continue;
+        x.imCodes.add(code);
+        (rec.q === "" ? x.fullImm : x.partImm).add(rec.base);
+      }
+      for (const aid of g.xa) x.xa.add(aid);
+    }
+    withCache.set(key, x);
+    return x;
+  }
+  const teamIds = (list, self) => { const t = new Set((list || []).map((x) => findChampion(x)?.id).filter(Boolean)); t.delete(self); return t; };
+
   // Without rules: any Purify/Cleanse immunity code counts, conditional ones half.
   function legacyPurify(ai) {
     let f = 0;
@@ -300,8 +375,9 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   }
 
   // Threats in a fight this attacker has no answer for.
-  function unanswered(attacker, fight) {
-    const ai = info.get(findChampion(attacker).id);
+  function unanswered(attacker, fight, teammates) {
+    const A = findChampion(attacker);
+    const ai = infoWith(A.id, teammates && teammates.length ? activeSynergies(A.id, teamIds(teammates, A.id)) : []);
     return fightThreats(fight).filter((t) => !t.handles(ai)).map((t) => t.label);
   }
 
@@ -319,7 +395,9 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     const A = findChampion(attacker);
     const D = findChampion(fight.defender);
     const nodes = (fight.nodes || []).map(resolveNode).filter(Boolean);
-    const ai = info.get(A.id);
+    // Synergies: given directly (synergyIds) or worked out from teammates.
+    const syn = opts.synergyIds || (opts.teammates && opts.teammates.length ? activeSynergies(A.id, teamIds(opts.teammates, A.id)) : []);
+    const ai = infoWith(A.id, syn);
     const di = D ? info.get(D.id) : null;
     const reasons = [];
     let score = 0;
@@ -447,7 +525,8 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     score += rosterBonus(opts.rosterEntry, reasons);
 
     reasons.sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts));
-    return { champion: A, score: Math.round(score * 10) / 10, reasons, tier: tierFor(score) };
+    const synergies = syn.map((sid) => ({ id: sid, name: SYN[sid] ? SYN[sid].n : `Synergy ${sid}`, grants: synergyGrants(A.id, sid) }));
+    return { champion: A, score: Math.round(score * 10) / 10, reasons, tier: tierFor(score), synergies };
   }
 
   function tierFor(s) {
@@ -468,16 +547,39 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       .sort((a, b) => b.score - a.score);
   }
 
+  // Synergies this attacker could switch on with someone in the roster that
+  // would raise their score in this fight, best first:
+  // [{ id, name, grants, partners: [names], gain }]
+  function synergyHints(attacker, fight, roster, opts = {}) {
+    const A = findChampion(attacker);
+    const inRoster = new Set(rosterEntries(roster).map((e) => e.champ.id));
+    inRoster.delete(A.id);
+    const base = scoreAttack(A, fight, { ...opts, teammates: null, synergyIds: [] }).score;
+    const out = [];
+    for (const sid of synOf.get(A.id).keys()) {
+      const partners = [...synergyPartners(A.id, sid)].filter((id) => inRoster.has(id));
+      if (!partners.length) continue;
+      const gain = Math.round((scoreAttack(A, fight, { ...opts, teammates: null, synergyIds: [sid] }).score - base) * 10) / 10;
+      if (gain > 0) out.push({ id: sid, name: SYN[sid].n, grants: synergyGrants(A.id, sid), partners: partners.map((id) => byId.get(id).n), gain });
+    }
+    return out.sort((a, b) => b.gain - a.gain);
+  }
+
   // Pick the best team (default 3) to cover every fight on a path.
   //
-  // Team score = sum over fights of credit(best member's score), where credit
-  // caps each fight at fightCap and penalises anything under fightFloor, so one
-  // weak fight costs more than a huge score elsewhere earns. The search is a
-  // branch and bound over the candidate pool that keeps only the best `limit`
-  // teams, so large team sizes stay fast and memory stays flat.
+  // Team score = sum over fights of credit(best member's score) x fight weight,
+  // where credit caps each fight at fightCap and penalises anything under
+  // fightFloor, so one weak fight costs more than a huge score elsewhere earns.
+  // Members' synergies with each other count (opts.synergies !== false).
+  //
+  // The search is a branch and bound. Its bound uses each champion's best score
+  // over every combination of synergies the roster could switch on for them, so
+  // it never undercounts; each complete team is then scored with the synergies
+  // it actually has. Only the best `limit` teams are kept.
   function planPath(roster, fights, opts = {}) {
     const teamSize = opts.teamSize || 3;
     const keep = opts.limit || 6;
+    const useSyn = opts.synergies !== false;
     const locked = new Set((opts.locked || []).map((n) => findChampion(n)?.id).filter(Boolean));
     const excluded = new Set((opts.excluded || []).map((n) => findChampion(n)?.id).filter(Boolean));
     const entries = rosterEntries(roster).filter((e) => !excluded.has(e.champ.id));
@@ -487,16 +589,40 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     const resolved = valid.map((f) => { const g = withPathNodes(f, opts.pathNodes); return { ...g, nodes: (g.nodes || []).map(resolveNode).filter(Boolean) }; });
     // Fight weight: a boss (2) or mini-boss (1.5) counts more than a normal fight (1).
     const fw = valid.map((f) => Math.min(3, Math.max(0.25, Number(f.weight) || 1)));
-    const matrix = entries.map((e) => resolved.map((f) => scoreAttack(e.champ, f, { ...opts, rosterEntry: e })));
     const F = valid.length;
     const credit = (s) => Math.min(s, W.fightCap) - Math.max(0, W.fightFloor - s);
-    const C = matrix.map((row) => row.map((r, j) => credit(r.score) * fw[j]));
+    const scoreOpts = { ...opts, teammates: null };
 
-    // Candidate pool: top 14 per fight + locked. If that leaves too few to fill
-    // the team, fall back to the whole roster.
+    // Scores for entry i with a set of synergies on, per fight (cached).
+    const rowCache = new Map();
+    const row = (i, sids) => {
+      const key = i + "|" + sids.join(",");
+      if (!rowCache.has(key)) rowCache.set(key, resolved.map((f) => scoreAttack(entries[i].champ, f, { ...scoreOpts, rosterEntry: entries[i], synergyIds: sids })));
+      return rowCache.get(key);
+    };
+    const matrix = entries.map((_, i) => row(i, [])); // without synergies
+
+    // Synergies each entry could get from someone else in the roster.
+    const rosterSet = new Set(entries.map((e) => e.champ.id));
+    const possible = entries.map((e) => (useSyn && teamSize > 1
+      ? [...synOf.get(e.champ.id).keys()].filter((sid) => [...synergyPartners(e.champ.id, sid)].some((p) => p !== e.champ.id && rosterSet.has(p))).sort((a, b) => a - b)
+      : []));
+    // Optimistic credit: the best over every combination of those synergies.
+    const C = entries.map((_, i) => {
+      const best = matrix[i].map((r) => r.score);
+      const sids = possible[i];
+      for (let mask = 1; mask < 1 << sids.length; mask++) {
+        const on = sids.filter((_, b) => mask & (1 << b));
+        row(i, on).forEach((r, j) => { if (r.score > best[j]) best[j] = r.score; });
+      }
+      return best.map((s, j) => credit(s) * fw[j]);
+    });
+
+    // Candidate pool: top 14 per fight (by optimistic credit) + locked. If that
+    // leaves too few to fill the team, fall back to the whole roster.
     const pool = new Set();
     for (let j = 0; j < F; j++) {
-      entries.map((e, i) => [i, matrix[i][j].score]).sort((a, b) => b[1] - a[1]).slice(0, 14).forEach(([i]) => pool.add(i));
+      entries.map((e, i) => [i, C[i][j]]).sort((a, b) => b[1] - a[1]).slice(0, 14).forEach(([i]) => pool.add(i));
     }
     const isLocked = (i) => locked.has(entries[i].champ.id);
     const lockedIdx = entries.map((_, i) => i).filter(isLocked).slice(0, teamSize);
@@ -508,19 +634,33 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     const total = (i) => C[i].reduce((a, b) => a + b, 0);
     free.sort((a, b) => total(b) - total(a));
 
-    // suf[k][j] = best credit any of free[k..] gets on fight j.
+    // suf[k][j] = best optimistic credit any of free[k..] gets on fight j.
     const suf = Array.from({ length: free.length + 1 }, () => new Array(F).fill(-Infinity));
     for (let k = free.length - 1; k >= 0; k--) for (let j = 0; j < F; j++) suf[k][j] = Math.max(suf[k + 1][j], C[free[k]][j]);
 
-    const top = []; // best `keep` teams, best first
-    const better = (a, b) => a.score - b.score || a.weakest - b.weakest;
-    const record = (idxs, sum) => {
+    // A complete team, scored with the synergies its members give each other.
+    const evaluate = (idxs) => {
+      const ids = new Set(idxs.map((i) => entries[i].champ.id));
+      const rows = idxs.map((i) => {
+        const id = entries[i].champ.id;
+        return row(i, possible[i].filter((sid) => synergyActive(id, sid, ids)));
+      });
+      let sum = 0;
       const assign = [];
       for (let j = 0; j < F; j++) {
-        let best = idxs[0];
-        for (const i of idxs) if (matrix[i][j].score > matrix[best][j].score) best = i;
-        assign.push({ fight: j, index: best, result: matrix[best][j] });
+        let b = 0;
+        for (let m = 1; m < idxs.length; m++) if (rows[m][j].score > rows[b][j].score) b = m;
+        sum += credit(rows[b][j].score) * fw[j];
+        const solo = matrix[idxs[b]][j].score;
+        assign.push({ fight: j, index: idxs[b], result: rows[b][j], synergyGain: Math.round((rows[b][j].score - solo) * 10) / 10 });
       }
+      return { sum, assign };
+    };
+
+    const top = []; // best `keep` teams, best first
+    const better = (a, b) => a.score - b.score || a.weakest - b.weakest;
+    const record = (idxs) => {
+      const { sum, assign } = evaluate(idxs);
       const team = { score: Math.round(sum * 10) / 10, weakest: Math.min(...assign.map((a) => a.result.score)), members: idxs.map((i) => entries[i]), assign };
       if (top.length >= keep && better(team, top[top.length - 1]) <= 0) return;
       let at = top.findIndex((t) => better(team, t) > 0);
@@ -531,14 +671,14 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
 
     const start = new Array(F).fill(-Infinity);
     for (const i of lockedIdx) for (let j = 0; j < F; j++) start[j] = Math.max(start[j], C[i][j]);
-    const sum = (arr) => arr.reduce((a, b) => a + b, 0);
 
     const search = (from, chosen, cur) => {
-      if (chosen.length === need) { record([...lockedIdx, ...chosen], sum(cur)); return; }
+      if (chosen.length === need) { record([...lockedIdx, ...chosen]); return; }
       const left = need - chosen.length;
       for (let k = from; k <= free.length - left; k++) {
-        // Upper bound: every fight gets the best credit still available. It only
-        // shrinks as k grows, so once it can't beat the worst kept team, stop.
+        // Upper bound: every fight gets the best optimistic credit still
+        // available. It only shrinks as k grows, so once it can't beat the
+        // worst kept team, stop.
         if (top.length >= keep) {
           let bound = 0;
           for (let j = 0; j < F; j++) bound += Math.max(cur[j], suf[k][j]);
@@ -552,19 +692,44 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
         chosen.pop();
       }
     };
-    if (need === 0) { if (lockedIdx.length) record(lockedIdx, sum(start)); } else search(0, [], start);
-    // For the teams returned: what each fight's pick doesn't answer, and who on the team does.
+    if (need === 0) { if (lockedIdx.length) record(lockedIdx); } else search(0, [], start);
+
     const threats = resolved.map(fightThreats);
     for (const team of top) {
+      const ids = new Set(team.members.map((m) => m.champ.id));
+      const kit = (id) => infoWith(id, activeSynergies(id, ids));
+      // Synergies on in this team that grant something: [{ name, members, grants }]
+      team.synergies = [];
+      for (const m of team.members) {
+        for (const sid of activeSynergies(m.champ.id, ids)) {
+          team.synergies.push({ id: sid, name: SYN[sid].n, champion: m.champ.n, grants: synergyGrants(m.champ.id, sid),
+            with: [...synergyPartners(m.champ.id, sid)].filter((p) => ids.has(p)).map((p) => byId.get(p).n) });
+        }
+      }
+      // What each fight's pick doesn't answer, and who on the team does.
       for (const a of team.assign) {
-        const pick = info.get(entries[a.index].champ.id);
-        a.gaps = threats[a.fight].filter((t) => !t.handles(pick)).map((t) => ({
+        const pickId = entries[a.index].champ.id;
+        a.gaps = threats[a.fight].filter((t) => !t.handles(kit(pickId))).map((t) => ({
           label: t.label,
-          others: team.members.filter((m) => m.champ.id !== entries[a.index].champ.id && t.handles(info.get(m.champ.id))).map((m) => m.champ.n),
+          others: team.members.filter((m) => m.champ.id !== pickId && t.handles(kit(m.champ.id))).map((m) => m.champ.n),
         }));
       }
     }
     return { teams: top, fights: valid, entries, matrix };
+  }
+
+  // A team's score on a path, scored the way planPath scores it (for checks).
+  function teamScore(roster, fights, members, opts = {}) {
+    const names = members.map((m) => findChampion(m).n);
+    const entries = rosterEntries(roster).filter((e) => names.includes(e.champ.n));
+    const credit = (s) => Math.min(s, W.fightCap) - Math.max(0, W.fightFloor - s);
+    let sum = 0;
+    for (const f of fights) {
+      const fight = withPathNodes(f, opts.pathNodes);
+      const best = Math.max(...entries.map((e) => scoreAttack(e.champ, fight, { ...opts, rosterEntry: e, teammates: opts.synergies === false ? null : names }).score));
+      sum += credit(best) * Math.min(3, Math.max(0.25, Number(f.weight) || 1));
+    }
+    return Math.round(sum * 10) / 10;
   }
 
   // ---------------- defense ----------------
@@ -850,12 +1015,15 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       counters: [...i.xc].map((id) => byId.get(id)?.n).filter(Boolean),
       countersAbilities: [...i.xa].map(abilityName),
       counteredBy: (c.cb || []).map((id) => byId.get(id)?.n).filter(Boolean),
+      // Synergies that change abilities, immunities or counters: who switches them on, and what they give.
+      synergies: [...synOf.get(c.id).keys()].map((sid) => ({ id: sid, name: SYN[sid] ? SYN[sid].n : `Synergy ${sid}`,
+        partners: [...synergyPartners(c.id, sid)].map((id) => byId.get(id)?.n).filter(Boolean), grants: synergyGrants(c.id, sid) })),
     };
   }
 
   return {
     db, weights: W, nodeLibrary,
     findChampion, searchChampions, abilityId, abilityName, effectBase, tagName, className, resolveNode, withPathNodes, fightThreats, unanswered,
-    scoreAttack, rankAttackers, planPath, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
+    scoreAttack, rankAttackers, planPath, teamScore, synergyHints, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
   };
 }

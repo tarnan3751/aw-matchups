@@ -133,7 +133,7 @@ test("path planner finds the same best team as an exhaustive search", () => {
     { fights: [{ defender: "Onslaught", nodes: ["regen"] }, { defender: "Kindred", nodes: ["auto-block"] }, { defender: "Knull" }, { defender: "Hyperion" }, { defender: "Medusa" }], size: 4, roster: roster.slice(0, 30) },
   ];
   for (const c of cases) {
-    const plan = eng.planPath(c.roster, c.fights, { teamSize: c.size });
+    const plan = eng.planPath(c.roster, c.fights, { teamSize: c.size, synergies: false });
     assert.equal(plan.teams[0].score, bruteBest(plan, c.size));
     for (let k = 1; k < plan.teams.length; k++) assert.ok(plan.teams[k - 1].score >= plan.teams[k].score);
   }
@@ -301,7 +301,7 @@ test("node text reader fills in answers and reports what it couldn't read", () =
 
 test("boss and mini-boss fights weigh more, and the planner still finds the best team", () => {
   const fights = [{ defender: "Hyperion" }, { defender: "Dark Phoenix", weight: 1.5 }, { defender: "Onslaught", nodes: ["regen"], weight: 2 }];
-  const plan = eng.planPath(roster.slice(0, 30), fights, { teamSize: 2 });
+  const plan = eng.planPath(roster.slice(0, 30), fights, { teamSize: 2, synergies: false });
   assert.equal(plan.teams[0].score, bruteBest(plan, 2));
   // With one attacker, weighting a fight pulls the pick towards it.
   const two = [{ defender: "Hyperion" }, { defender: "Onslaught" }];
@@ -331,7 +331,8 @@ test("gaps: what the assigned attacker doesn't answer, and who on the team does"
   const plan = eng.planPath(roster, [{ defender: "Hyperion" }, { defender: "Medusa", nodes: ["evade"] }], { teamSize: 3, pathNodes: ["stun-on-attacker"] });
   for (const t of plan.teams) for (const a of t.assign) {
     const pick = plan.entries[a.index].champ;
-    assert.deepEqual(a.gaps.map((g) => g.label), eng.unanswered(pick, eng.withPathNodes(plan.fights[a.fight], ["stun-on-attacker"])));
+    const mates = t.members.map((m) => m.champ.n);
+    assert.deepEqual(a.gaps.map((g) => g.label), eng.unanswered(pick, eng.withPathNodes(plan.fights[a.fight], ["stun-on-attacker"]), mates));
     for (const g of a.gaps) for (const o of g.others) assert.ok(t.members.some((m) => m.champ.n === o) && o !== pick.n);
   }
 });
@@ -398,6 +399,58 @@ test("Lookup lists purifies separately from immunities", () => {
   const d = eng.describe("Hit-Monkey");
   assert.ok(!d.immunities.full.includes("Purify"));
   assert.ok(d.immunities.purify.length > 0);
+});
+
+test("synergies switch on only with the right teammate", () => {
+  const fight = { defender: "Dark Phoenix" };
+  const alone = eng.scoreAttack("Rhino", fight);
+  const withPartner = eng.scoreAttack("Rhino", fight, { teammates: ["Red Guardian"] });
+  const withOther = eng.scoreAttack("Rhino", fight, { teammates: ["Hulk"] });
+  assert.ok(withPartner.score > alone.score, "Eastern Blockers with Red Guardian");
+  assert.equal(withOther.score, alone.score);
+  assert.ok(withPartner.synergies.some((x) => x.name === "Eastern Blockers"));
+  // Owner/partner rule: the partner side of a synergy switches on with the owner.
+  for (const c of db.champions) {
+    for (const [sid] of (c.si || []).map((x) => [x[1]])) {
+      const links = db.synergies[sid].l;
+      const partner = links.find(([owner]) => owner !== c.id)?.[0] ?? links[0][1].find((g) => g !== c.id);
+      if (partner == null) continue;
+      const r = eng.scoreAttack(c.n, {}, { teammates: [db.champions.find((x) => x.id === partner).n] });
+      assert.ok(r.synergies.some((x) => x.id === sid), `${c.n} with ${partner} for ${sid}`);
+      return;
+    }
+  }
+});
+
+test("synergy hints name roster partners and the gain", () => {
+  const hints = eng.synergyHints("Rhino", { defender: "Dark Phoenix" }, roster);
+  const h = hints.find((x) => x.partners.includes("Red Guardian"));
+  assert.ok(h && h.gain > 0);
+  assert.equal(h.gain, Math.round((eng.scoreAttack("Rhino", { defender: "Dark Phoenix" }, { teammates: ["Red Guardian"] }).score - eng.scoreAttack("Rhino", { defender: "Dark Phoenix" }).score) * 10) / 10);
+});
+
+test("with synergies, the planner still finds the best team", () => {
+  // A roster with synergy pairs in it, checked against every possible team.
+  const names = ["Mister Negative", "Photon", "Rhino", "Red Guardian", "Spider-Man (Pavitr Prabhakar)", "Silk", "Agatha Harkness", "Attuma", "Ruby Thursday", "Medusa", "Hulk", "Domino"];
+  const small = roster.filter((r) => names.includes(eng.findChampion(r.name).n));
+  const fights = [{ defender: "The Destroyer" }, { defender: "Thanos (Deathless)" }, { defender: "Enchantress", weight: 1.5 }];
+  const plan = eng.planPath(small, fights, { teamSize: 3 });
+  let best = -Infinity;
+  for (let a = 0; a < small.length; a++) for (let b = a + 1; b < small.length; b++) for (let c = b + 1; c < small.length; c++) {
+    best = Math.max(best, eng.teamScore(small, fights, [small[a].name, small[b].name, small[c].name]));
+  }
+  assert.equal(plan.teams[0].score, best);
+  for (const t of plan.teams) assert.equal(t.score, eng.teamScore(small, fights, t.members.map((m) => m.champ.n)));
+  // Synergies can only help the best team here, and the team lists the ones it uses.
+  const off = eng.planPath(small, fights, { teamSize: 3, synergies: false });
+  assert.ok(plan.teams[0].score >= off.teams[0].score);
+  for (const x of plan.teams[0].synergies) assert.ok(plan.teams[0].members.some((m) => m.champ.n === x.champion) && x.with.length);
+});
+
+test("Lookup lists a champion's matchup synergies with their partners", () => {
+  const s = eng.describe("Hit-Monkey").synergies;
+  const ff = s.find((x) => x.name === "Furry Frenemies");
+  assert.ok(ff && ff.partners.includes("Rocket Raccoon") && /Armor Break/.test(ff.grants));
 });
 
 test("describe groups abilities by buff/debuff/passive", () => {

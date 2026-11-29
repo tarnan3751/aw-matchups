@@ -4,7 +4,7 @@ Alliance War matchup picker for Marvel Contest of Champions, built on champion d
 
 **Live:** https://tarnan3751.github.io/aw-matchups/
 
-- **Attack:** enter the defenders and nodes on your path. You get the best team for the whole path and a ranked list of attackers for each fight. Mark fights as boss or mini-boss, add nodes that apply to every fight, and see what each pick doesn't answer.
+- **Attack:** enter the defenders and nodes on your path. You get the best team for the whole path and a ranked list of attackers for each fight. Mark fights as boss or mini-boss, add nodes that apply to every fight, and see what each pick doesn't answer. Teams count the synergies their members give each other.
 - **Defense:** assigns your roster to defense nodes.
 - **Lookup:** abilities, immunities, counters and who counters a champion.
 
@@ -57,6 +57,11 @@ For each fight, the picks list what the attacker doesn't answer:
 
 When someone else on the team does answer it, they're named, so you can see when a swap would help.
 
+Synergies count when they change a matchup: the abilities, immunities and counters mcoc.gg tags a synergy as giving (434 synergies). Others, like +155 Critical Rating, don't. A champion gets a synergy when they own it on mcoc.gg and one of its listed partners is on the team, or when they're a listed partner and the owner is on the team.
+- **Best teams:** each team is scored with the synergies its members switch on for each other. The planner's bound assumes each champion has every synergy the roster could give them, so the search stays exact. Each team lists its synergies, and a pick shows how much they added.
+- **Per-fight ranking:** it doesn't know the team, so it counts synergies from your "Always bring" picks and suggests others your roster could unlock ("With Photon: +12").
+- **Turning them off:** untick "Count synergies" on the page, or pass `--no-synergies` in the CLI.
+
 Defenders score on:
 - being on mcoc.gg's war defender list
 - how few counters are listed for them
@@ -78,12 +83,14 @@ To refresh, paste `scripts/export-mcoc-gg.js` into the browser console on mcoc.g
 | `react` | what the champion punishes: an effect (`I1` Bleed), any debuff (`I45C`), damaging effects (`I39P`), or an ability through the `R` "reaction" codes (`I64R` Unblockable) |
 | `hits` | per basic attack, Contact or Projectile × Physical or Energy; kept as counts. mcoc.gg has none for special attacks |
 | `xchampion` / `xability` | defenders and abilities the champion counters |
+| `synergy` / `synergy_map` | each synergy the champion owns, with its group of possible partners |
+| `synergy_ability` / `synergy_immune` / `synergy_xability` | abilities, immunities and counters a synergy gives the champion, with the synergy id. Kept as `sa` / `si` / `sx` and `synergies` |
 | `defensive` | on mcoc.gg's war defender list |
 | immunity filter (site code) | which immunity codes count as full, partial or purify coverage of each effect; saved as `immunity_rules_js` by the export script and parsed into `immunityRules` |
 | `tags` | `AW` tags used by a node's `counterTags` (`AW1`–`AW5` by default) are node counters; the other `AW` tags are season tactics |
 
 Not used, on purpose:
-- `synergy_ability` / `synergy_immune` / `synergy_xability`: these only apply with a particular teammate.
+- Synergies with no ability, immunity or counter tagged on mcoc.gg (792 of its 1,226), including flat stat bonuses: there's nothing for the scoring to use.
 - Stats, PI, relics, runes, rarity and raid roles: these don't affect matchups here.
 - `ability_map` and the other `*_map` fields: they point into each champion's ability text, which isn't part of the export.
 - `xnode`: mcoc.gg doesn't use it itself, and doesn't say what its values mean.

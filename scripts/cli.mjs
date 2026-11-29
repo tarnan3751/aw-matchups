@@ -3,7 +3,8 @@
 //
 //   npm run cli -- attack "Dark Phoenix" [--node regen] [--grant Unstoppable] [--all]
 //   npm run cli -- path "Hyperion@power-gain" "Dark Phoenix" "Medusa@evade+boss" [--team 3] [--path-node stun-on-attacker]
-//     +boss / +mini on a fight makes it count double / one and a half times; --path-node applies a node to every fight
+//     +boss / +mini on a fight makes it count double / one and a half times; --path-node applies a node to every fight;
+//     teammates' synergies count unless --no-synergies
 //   npm run cli -- defense [--count 5] [--tactic AW27]
 //   npm run cli -- lookup "Hit-Monkey"
 //   npm run cli -- nodes
@@ -56,9 +57,10 @@ switch (cmd) {
   }
   case "path": {
     const fights = args.map((a) => fightFrom(a));
-    const plan = eng.planPath(roster, fights, { teamSize: Number(one("team", 3)), attackerTactics: tactic("tactic"), locked: tactic("lock"), excluded: tactic("skip"), pathNodes: tactic("path-node") });
+    const plan = eng.planPath(roster, fights, { teamSize: Number(one("team", 3)), attackerTactics: tactic("tactic"), locked: tactic("lock"), excluded: tactic("skip"), pathNodes: tactic("path-node"), synergies: !flags["no-synergies"] });
     for (const t of plan.teams) {
       console.log(`${Math.round(t.score)}  ${t.members.map((m) => m.champ.n).join(" / ")}`);
+      for (const x of t.synergies || []) console.log(`      synergy ${x.name}: ${x.champion} gets ${x.grants} (with ${x.with.join(", ")})`);
       for (const a of t.assign) {
         const f = plan.fights[a.fight];
         const label = (f.defender || "node") + (f.weight > 1 ? (f.weight >= 2 ? " (boss)" : " (mini)") : "");
