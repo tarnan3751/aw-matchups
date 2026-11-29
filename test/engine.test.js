@@ -214,6 +214,38 @@ test("attack pressure on a node is close to scoring every champion", () => {
   }
 });
 
+const purifyText = (r) => r.reasons.filter((x) => x.kind === "immune").map((x) => x.text).join(" ");
+
+test("purify credit follows mcoc.gg's purify type: stun-only vs non-stun", () => {
+  const stun = { nodes: ["stun-on-attacker"] }, dot = { nodes: ["dot-on-attacker"] };
+  assert.match(purifyText(eng.scoreAttack("Kate Bishop", stun)), /Purifies Stun/);  // Purify Stun
+  assert.doesNotMatch(purifyText(eng.scoreAttack("Kate Bishop", dot)), /Purifies/);
+  for (const nonStun of ["Doctor Bong", "Baron Zemo"]) {                              // Purify / Cleanse: non-stun
+    assert.doesNotMatch(purifyText(eng.scoreAttack(nonStun, stun)), /Purifies/, nonStun);
+    assert.match(purifyText(eng.scoreAttack(nonStun, dot)), /Purifies Bleed, Poison, Incinerate/, nonStun);
+  }
+  const bishop = purifyText(eng.scoreAttack("Bishop", dot));                          // Purify Bleed only
+  assert.match(bishop, /Purifies Bleed \(/);
+  assert.doesNotMatch(bishop, /Purifies[^;]*Poison/);
+});
+
+test("instant power effects and passives can't be purified", () => {
+  const r = eng.scoreAttack("Aegon", { nodes: ["power-control-on-attacker"] });
+  assert.doesNotMatch(purifyText(r), /Power Drain|Power Burn/);
+  // A defender's passive (not a debuff) effect: a general purifier gets no purify credit for it.
+  const purifier = db.champions.find((c) => c.n === "Aegon");
+  const ab = (id) => db.abilities[id];
+  for (const d of db.champions) {
+    const base = (id) => db.immunities[ab(id).imm]?.base || ab(id).imm;
+    const debuffBases = new Set(d.a.filter(([id, type, target]) => type === 1 && target === 2 && ab(id).imm).map(([id]) => base(id)));
+    // Passives whose effect the defender doesn't also inflict as a debuff.
+    const only = d.a.filter(([id, type, target]) => type === 2 && target === 2 && ab(id).imm && !debuffBases.has(base(id))).map(([id]) => ab(id).n);
+    if (!only.length) continue;
+    const text = purifyText(eng.scoreAttack(purifier, { defender: d.n }));
+    for (const n of only) assert.ok(!new RegExp(`Purifies[^;]*\\b${n}\\b`).test(text), `${d.n}'s passive ${n}: ${text}`);
+  }
+});
+
 test("describe groups abilities by buff/debuff/passive", () => {
   const d = eng.describe("Hit-Monkey");
   assert.ok(d.abilities.debuffs.includes("Bleed"));

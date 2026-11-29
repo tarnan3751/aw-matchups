@@ -18,8 +18,8 @@
     { "id": "unblockable", "name": "Unblockable defender", "kind": "type", "desc": "Defender's attacks cannot be blocked.", "grants": ["Unblockable"], "defenderLikes": ["Unblockable"] },
     { "id": "indestructible", "name": "Indestructible / Immortal", "kind": "type", "desc": "Defender cannot be damaged or killed for a time.", "grants": ["Indestructible", "Immortality", "Death Immunity"], "defenderLikes": ["Indestructible", "Immortality", "Death Immunity"] },
     { "id": "true-accuracy", "name": "True Accuracy defender", "kind": "type", "desc": "Your evades and misses won't work.", "grants": ["True Accuracy"], "punishes": ["Evade", "Miss", "Dodge", "Phase"] },
-    { "id": "dot-on-attacker", "name": "Damage over time on attacker", "kind": "type", "desc": "Node bleeds, poisons or burns the attacker.", "inflicts": ["Bleed", "Poison", "Incinerate"], "wants": ["Purify", "Cleanse"] },
-    { "id": "stun-on-attacker", "name": "Stuns on attacker", "kind": "type", "desc": "Node stuns the attacker.", "inflicts": ["Stun"], "wants": ["Purify", "Cleanse"] },
+    { "id": "dot-on-attacker", "name": "Damage over time on attacker", "kind": "type", "desc": "Node bleeds, poisons or burns the attacker.", "inflicts": ["Bleed", "Poison", "Incinerate"] },
+    { "id": "stun-on-attacker", "name": "Stuns on attacker", "kind": "type", "desc": "Node stuns the attacker.", "inflicts": ["Stun"] },
     { "id": "power-control-on-attacker", "name": "Power control on attacker", "kind": "type", "desc": "Node drains, burns or locks your power.", "inflicts": ["Power Drain", "Power Burn", "Power Lock"] },
     { "id": "thorns", "name": "Thorns", "kind": "type", "desc": "Contact attacks hurt you.", "grants": ["Thorns"], "defenderLikes": ["Thorns", "Damage Reflect"] }
   ]

@@ -15,7 +15,7 @@ export const WEIGHTS = {
   immuneDamage: 4,     // attacker fully immune to a damaging effect the defender/node inflicts
   immuneControl: 3,    // ...to a control effect (stun, power control, nullify...)
   immuneCap: 14,
-  cleanse: 3,          // attacker can purify/cleanse and the defender inflicts debuffs
+  purifyShare: 0.75,   // purifying an incoming debuff is worth this share of being immune to it
   wastedDamage: 10,    // scaled by the share of your damage effects the defender is immune to
   react: 6,            // defender punishes an effect you inflict
   reactCap: 12,
@@ -53,6 +53,27 @@ const BIG_COUNTERS = new Set([
 // Immunity base ids that are damage (vs control).
 const DAMAGE_IMMS = new Set(["I1", "I2", "I4", "I5", "I6", "I7", "I8", "I19", "I38", "I46", "I48", "I60", "I23"]);
 
+// Effects that hit you as instant power changes, not debuffs: purify can't touch them.
+const NOT_PURIFIABLE = new Set(["I18", "I21", "I23", "I46"]); // Power Steal, Power Drain, Power Burn, Energy Damage Effects
+
+// What each mcoc.gg purify type clears ("stun", damage over time "dot", anything else "other"),
+// and how reliably: conditional purifies count half. From the type notes in the immunity data.
+const PURIFY = {
+  P1: { dot: 1, stun: 1, other: 1 },           // Purify
+  P2: { dot: 1, stun: 1 },                     // Purify: stun and DOT
+  P3: { stun: 1, other: 1 },                   // Purify: non-DOT
+  P4: { dot: 0.5, stun: 0.5, other: 0.5 },     // Purify: conditional
+  P5: { dot: 0.5 },                            // Purify DOT: conditional
+  P6: { stun: 1 },                             // Purify Stun
+  P7: { dot: 0.5, stun: 0.5, other: 0.5 },     // Purify: conditional (Wasp)
+  P8: { bleed: 1 },                            // Purify Bleed
+  P9: { dot: 1, other: 1 },                    // Purify: non-stun
+  C1: { dot: 1, stun: 1, other: 1 },           // Cleanse
+  C2: { dot: 1, other: 1 },                    // Cleanse: non-stun
+};
+const DOT_IMMS = new Set([...DAMAGE_IMMS].filter((b) => !NOT_PURIFIABLE.has(b)));
+const purifyCategory = (base) => (base === "I3" ? "stun" : DOT_IMMS.has(base) ? "dot" : "other");
+
 const STYLE_DEF = new Set(["S4", "S5", "S6", "S7", "S8"]);
 const CLASS_BEATS = { 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 1 }; // Cosmic>Tech>Mutant>Skill>Science>Mystic>Cosmic
 
@@ -87,15 +108,21 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     }
     // Effects this champ puts on the opponent that map to an immunity.
     const inflicts = new Map(); // immBase -> ability id
-    let inflictsDebuffs = false;
+    const debuffBases = new Set(); // bases inflicted as debuffs (purifiable), not passives
+    const otherDebuffs = [];       // debuffs with no matching immunity
     for (const [id, type, target] of c.a) {
       if (target !== 2) continue;
-      if (type === 1) inflictsDebuffs = true;
       const imm = db.abilities[id] && db.abilities[id].imm;
-      if (imm) inflicts.set(db.immunities[imm] ? db.immunities[imm].base : imm, id);
+      const base = imm ? (db.immunities[imm] ? db.immunities[imm].base : imm) : null;
+      if (base && (type === 1 || !inflicts.has(base))) inflicts.set(base, id); // name the debuff over a passive
+      if (type === 1) { if (base) debuffBases.add(base); else otherDebuffs.push(id); }
     }
+    // Purify types this champ has. A Purify or Cleanse ability with no type on
+    // mcoc.gg is treated as conditional.
+    const purify = [...fullImm].filter((b) => PURIFY[b]);
+    if (!purify.length && c.a.some(([id]) => ["purify", "cleanse"].includes(norm(db.abilities[id]?.n)))) purify.push("P4");
     info.set(c.id, {
-      abil, fullImm, partImm, inflicts, inflictsDebuffs,
+      abil, fullImm, partImm, inflicts, debuffBases, otherDebuffs, purify,
       tags: new Set(c.t), xc: new Set(c.xc || []), xa: new Set(c.xa || []), re: new Set((c.re || []).map((r) => (db.immunities[r] ? db.immunities[r].base : r))),
     });
   }
@@ -186,22 +213,43 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     }
     if (abPts) add(Math.min(W.abilityCounterCap, abPts), `Counters ${D.n}'s ${abNames.join(", ")}`, "ability");
 
-    // 3. Immunity to what the defender/node inflicts
-    const incoming = new Map(); // immBase -> label
-    if (di) for (const [base, abilId] of di.inflicts) incoming.set(base, `${D.n}'s ${abilityName(abilId)}`);
-    for (const n of nodes) for (const imm of n._inflictImm) { const b = db.immunities[imm]?.base || imm; if (!incoming.has(b)) incoming.set(b, `${n.name}: ${immName(imm)}`); }
-    let immPts = 0; const immHits = [];
-    for (const [base, label] of incoming) {
-      const val = DAMAGE_IMMS.has(base) ? W.immuneDamage : W.immuneControl;
-      if (ai.fullImm.has(base)) { immPts += val; immHits.push(label); }
-      else if (ai.partImm.has(base)) { immPts += val / 2; immHits.push(label + " (partial)"); }
+    // 3. Handling what the defender/node puts on you: immune (full credit),
+    // can purify it (purifyShare, by purify type), partly immune (half).
+    // Only debuffs can be purified: a defender's passives and instant power
+    // effects can't.
+    const incoming = new Map(); // key -> { base, label, debuff }
+    if (di) {
+      for (const [base, abilId] of di.inflicts) incoming.set(base, { base, src: D.n, name: abilityName(abilId), debuff: di.debuffBases.has(base) });
+      for (const abilId of di.otherDebuffs) incoming.set(`a${abilId}`, { base: null, src: D.n, name: abilityName(abilId), debuff: true });
     }
-    if (immPts) add(Math.min(W.immuneCap, immPts), `Immune to ${immHits.join(", ")}`, "immune");
-    const nodeWantsCleanse = nodes.some((n) => n._inflictImm.length);
-    if ((di && di.inflictsDebuffs) || nodeWantsCleanse) {
-      const cl = [abilityId("Purify"), abilityId("Cleanse")].find((id) => ai.abil.has(id));
-      if (cl != null && !nodes.some((n) => n._wants.includes(cl))) add(W.cleanse, `${abilityName(cl)} handles incoming debuffs`, "immune");
+    for (const n of nodes) for (const imm of n._inflictImm) {
+      const b = db.immunities[imm]?.base || imm;
+      if (!incoming.has(b)) incoming.set(b, { base: b, src: n.name, node: true, name: immName(imm), debuff: true });
     }
+    const purifyFactor = (base) => {
+      let f = 0;
+      const cat = base ? purifyCategory(base) : "other";
+      for (const t of ai.purify) f = Math.max(f, PURIFY[t][cat] || 0, base === "I1" ? PURIFY[t].bleed || 0 : 0);
+      return f;
+    };
+    let immPts = 0; const immHits = [], purHits = [];
+    for (const inc of incoming.values()) {
+      const { base, debuff } = inc;
+      const val = base && DAMAGE_IMMS.has(base) ? W.immuneDamage : W.immuneControl;
+      if (base && ai.fullImm.has(base)) { immPts += val; immHits.push(inc); continue; }
+      const part = base && ai.partImm.has(base) ? 0.5 : 0;
+      const pur = debuff && !NOT_PURIFIABLE.has(base) ? purifyFactor(base) * W.purifyShare : 0;
+      if (pur && pur >= part) { immPts += val * pur; purHits.push(inc); }
+      else if (part) { immPts += val * part; immHits.push({ ...inc, name: inc.name + " (partial)" }); }
+    }
+    // "Medusa's Bleed, Stun" / "Bleed, Poison (Damage over time node)"
+    const bySource = (hits) => {
+      const groups = new Map();
+      for (const h of hits) { if (!groups.has(h.src)) groups.set(h.src, { node: h.node, names: [] }); groups.get(h.src).names.push(h.name); }
+      return [...groups].map(([src, g]) => (g.node ? `${g.names.join(", ")} (${src})` : `${src}'s ${g.names.join(", ")}`)).join("; ");
+    };
+    const handled = [immHits.length ? `Immune to ${bySource(immHits)}` : "", purHits.length ? `Purifies ${bySource(purHits)}` : ""].filter(Boolean);
+    if (immPts) add(Math.round(Math.min(W.immuneCap, immPts) * 10) / 10, handled.join("; "), "immune");
 
     // 4. Your damage effects the defender ignores; 5. defender reacts to them
     if (di) {

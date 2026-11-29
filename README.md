@@ -34,7 +34,7 @@ Weights are in `WEIGHTS` in `src/engine.js`.
 |---|---|
 | Listed counter on mcoc.gg | +30 |
 | Counters a defender ability (Evade, Unstoppable, Auto-Block, ...) | +8 / +12 each, up to +24 |
-| Immune to what the defender or node inflicts | up to +14 |
+| Handles what the defender or node puts on you: immune (+4 damage / +3 control each), can purify it (¾ of that), partly immune (½) | up to +14 |
 | Defender immune to your damage effects | up to −10 |
 | Defender punishes an effect you use | −6 each |
 | Per node: tagged on mcoc.gg (+14), best counter to what it grants (+8 / +12), abilities it calls for (+6 each) | up to +18 per node |
@@ -42,6 +42,8 @@ Weights are in `WEIGHTS` in `src/engine.js`.
 | Class advantage | ±5 |
 | Attacker tactic | +8 |
 | R5 / ascension | +6 / +2 per level |
+
+Purify follows mcoc.gg's purify types: a stun-only purify doesn't help with Bleed, a "non-stun" purify or cleanse doesn't help with Stun, and conditional purifies count half. Only debuffs can be purified, so a defender's passives and instant Power Drain, Burn and Steal don't count.
 
 A node counts as one problem: countering both Evade and Miss on an Evade / Miss node is worth the same as countering one, and a node ability the defender already has isn't credited twice.
 
