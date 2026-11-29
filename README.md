@@ -2,6 +2,8 @@
 
 Alliance War matchup picker for Marvel Contest of Champions, built on champion data from [mcoc.gg](https://mcoc.gg).
 
+**Live:** https://tarnan3751.github.io/aw-matchups/
+
 - **Attack:** enter the defenders and nodes on your path. You get the best team for the whole path and a ranked list of attackers for each fight.
 - **Defense:** assigns your roster to defense nodes.
 - **Lookup:** abilities, immunities, counters and who counters a champion.
