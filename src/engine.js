@@ -29,7 +29,8 @@ export const WEIGHTS = {
   tactic: 8,
   rank5: 6,
   ascLevel: 2,
-  fightCap: 50,        // path planner: max credit per fight
+  fightKnee: 40,       // path planner: fight scores count in full up to here...
+  fightCurve: 10,      // ...and on a log curve above it: knee + curve * ln(1 + (score - knee) / curve)
   fightFloor: 25,      // path planner: fights scoring below this are penalised
   // defense
   metaDefender: 20,
@@ -565,11 +566,24 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     return out.sort((a, b) => b.gain - a.gain);
   }
 
+  // How much a fight score counts toward a team: in full up to fightKnee, then
+  // on a log curve (knee + curve * ln(1 + (s - knee) / curve)) that meets the
+  // line smoothly and keeps rising slowly, so a safer answer still beats a
+  // barely-good-enough one without one huge fight covering for a weak one.
+  // Scores under fightFloor lose the shortfall again. Never decreases as s rises,
+  // which the planner's search bound relies on.
+  function fightCredit(s) {
+    const k = W.fightKnee, c = W.fightCurve;
+    const up = s <= k ? s : k + c * Math.log(1 + (s - k) / c);
+    return up - Math.max(0, W.fightFloor - s);
+  }
+
   // Pick the best team (default 3) to cover every fight on a path.
   //
   // Team score = sum over fights of credit(best member's score) x fight weight,
-  // where credit caps each fight at fightCap and penalises anything under
-  // fightFloor, so one weak fight costs more than a huge score elsewhere earns.
+  // where credit (fightCredit) counts a score in full up to fightKnee, on a log
+  // curve above it, and penalises anything under fightFloor, so one weak fight
+  // costs more than a huge score elsewhere earns.
   // Members' synergies with each other count (opts.synergies !== false).
   //
   // The search is a branch and bound. Its bound uses each champion's best score
@@ -590,7 +604,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     // Fight weight: a boss (2) or mini-boss (1.5) counts more than a normal fight (1).
     const fw = valid.map((f) => Math.min(3, Math.max(0.25, Number(f.weight) || 1)));
     const F = valid.length;
-    const credit = (s) => Math.min(s, W.fightCap) - Math.max(0, W.fightFloor - s);
+    const credit = fightCredit;
     const scoreOpts = { ...opts, teammates: null };
 
     // Scores for entry i with a set of synergies on, per fight (cached).
@@ -722,7 +736,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   function teamScore(roster, fights, members, opts = {}) {
     const names = members.map((m) => findChampion(m).n);
     const entries = rosterEntries(roster).filter((e) => names.includes(e.champ.n));
-    const credit = (s) => Math.min(s, W.fightCap) - Math.max(0, W.fightFloor - s);
+    const credit = fightCredit;
     let sum = 0;
     for (const f of fights) {
       const fight = withPathNodes(f, opts.pathNodes);
@@ -1024,6 +1038,6 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   return {
     db, weights: W, nodeLibrary,
     findChampion, searchChampions, abilityId, abilityName, effectBase, tagName, className, resolveNode, withPathNodes, fightThreats, unanswered,
-    scoreAttack, rankAttackers, planPath, teamScore, synergyHints, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
+    scoreAttack, rankAttackers, planPath, teamScore, fightCredit, synergyHints, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
   };
 }

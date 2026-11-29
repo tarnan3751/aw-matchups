@@ -48,7 +48,7 @@ Immunity and purify follow mcoc.gg's own immunity rules (the ones its immunity f
 
 A node counts as one problem: countering both Evade and Miss on an Evade / Miss node is worth the same as countering one, and a node ability the defender already has isn't credited twice.
 
-The path planner caps each fight at 50 and penalizes anything under 25. A mini-boss fight counts 1.5 times and a boss fight twice. It searches every team from the top candidates for each fight, skipping teams that can't beat the ones it already has, so team size 5 on a long path is still fast.
+The path planner counts each fight's score in full up to 40, and on a log curve above that: `40 + 10 × ln(1 + (score − 40) / 10)`. So 50 counts as 46.9, 60 as 51, 80 as 56.1 and 100 as 57.9. A safer answer still beats one that's barely good enough, but one huge fight can't make up for a weak one. Anything under 25 is penalised by the shortfall again. The weights are `fightKnee`, `fightCurve` and `fightFloor`. A mini-boss fight counts 1.5 times and a boss fight twice. It searches every team from the top candidates for each fight, skipping teams that can't beat the ones it already has, so team size 5 on a long path is still fast.
 
 For each fight, the picks list what the attacker doesn't answer:
 - the defender's big defensive abilities (Evade, Unstoppable, Regeneration, ...), unless mcoc.gg lists the attacker as a counter for that defender

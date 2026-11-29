@@ -110,7 +110,7 @@ test("a node grant the defender already has isn't credited twice", () => {
   assert.equal(dup.score, plain.score);
 });
 
-const credit = (s) => Math.min(s, eng.weights.fightCap) - Math.max(0, eng.weights.fightFloor - s);
+const credit = eng.fightCredit;
 function bruteBest(plan, teamSize) {
   const M = plan.matrix.map((row) => row.map((r) => r.score));
   let best = -Infinity;
@@ -451,6 +451,19 @@ test("Lookup lists a champion's matchup synergies with their partners", () => {
   const s = eng.describe("Hit-Monkey").synergies;
   const ff = s.find((x) => x.name === "Furry Frenemies");
   assert.ok(ff && ff.partners.includes("Rocket Raccoon") && /Armor Break/.test(ff.grants));
+});
+
+test("fight credit: full up to the knee, log curve above, never decreasing", () => {
+  const { fightKnee: k, fightCurve: c, fightFloor: f } = eng.weights;
+  assert.equal(credit(k), k);
+  assert.equal(credit(30), 30);
+  assert.equal(credit(10), 10 - (f - 10)); // under the floor: shortfall counted again
+  assert.ok(Math.abs(credit(50) - (k + c * Math.log(2))) < 1e-9);
+  let prev = -Infinity;
+  for (let s = -20; s <= 150; s += 0.5) { const v = credit(s); assert.ok(v >= prev, `not decreasing at ${s}`); prev = v; }
+  // Slope 1 on both sides of the knee (smooth), and well under 1 far above it.
+  assert.ok(Math.abs((credit(k + 0.01) - credit(k)) / 0.01 - 1) < 0.01);
+  assert.ok(credit(80) - credit(50) > 5 && credit(80) - credit(50) < 15);
 });
 
 test("describe groups abilities by buff/debuff/passive", () => {
