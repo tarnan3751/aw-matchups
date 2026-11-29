@@ -77,12 +77,15 @@ To refresh, paste `scripts/export-mcoc-gg.js` into the browser console on mcoc.g
 `data/nodes.json` defines nodes by mcoc.gg ability name. Fields:
 - `grants`: abilities the defender gains
 - `inflicts`: effects put on the attacker
+- `immune`: effects the defender is immune to (ability or immunity names, e.g. `Bleed`, `Debuffs`)
+- `reacts`: effects the defender punishes the attacker for inflicting
 - `wants`: attacker abilities that help
 - `punishes`: attacker abilities that get shut down
 - `defenderLikes`: defender abilities the node boosts
 - `counterTags`: mcoc.gg tag ids
+- `weight`: how much answering the node matters, 0.25–3 (default 1)
 
-Nodes can also be added in the page's Nodes tab.
+Nodes can also be added in the page's Nodes tab. Paste the node's in-game text there and **Fill fields from text** reads it into these fields: it finds mcoc.gg ability and effect names and sorts them by the words around them ("the Defender gains…", "inflicts … on the Attacker", "immune to…", "When the Attacker inflicts…"). Sentences it can't place are listed so you can add them by hand.
 
 `data/roster.json` lists champions with `rank` and `asc`.
 

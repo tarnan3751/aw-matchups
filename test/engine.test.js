@@ -246,6 +246,59 @@ test("instant power effects and passives can't be purified", () => {
   }
 });
 
+test("node immunities waste your damage effects, with or without a defender", () => {
+  const bleedWall = { id: "t-bleed", name: "Bleed wall", immune: ["Bleed"] };
+  const r = eng.scoreAttack("Hit-Monkey", { nodes: [bleedWall] });
+  assert.ok(r.reasons.some((x) => x.kind === "wasted" && /Bleed wall/.test(x.text) && x.pts < 0));
+  const all = eng.scoreAttack("Hit-Monkey", { nodes: [{ id: "t-debuffs", name: "Debuff wall", immune: ["Debuffs"] }] });
+  assert.ok(all.reasons.some((x) => x.kind === "wasted"), "immune to Debuffs blocks debuff damage");
+});
+
+test("node reacts penalise attackers who inflict that effect", () => {
+  const node = { id: "t-react", name: "Poison trap", reacts: ["Poison"] };
+  const poisoner = db.champions.find((c) => c.a.some(([id, type, target]) => target === 2 && db.abilities[id].n === "Poison"));
+  const r = eng.scoreAttack(poisoner.n, { nodes: [node] });
+  assert.ok(r.reasons.some((x) => x.kind === "react" && x.pts < 0 && /Poison trap/.test(x.text)), poisoner.n);
+});
+
+test("node weight scales how much answering the node is worth", () => {
+  const base = { id: "t-w", name: "Heavy regen", grants: ["Regeneration"], wants: ["Heal Block", "Petrify"] };
+  const nodePts = (n) => eng.scoreAttack("Scarlet Witch", { nodes: [n] }).reasons.filter((x) => x.kind === "node").reduce((a, x) => a + x.pts, 0);
+  assert.equal(nodePts({ ...base, weight: 2 }), 2 * nodePts(base));
+  assert.equal(nodePts({ ...base, weight: 0.5 }), 0.5 * nodePts(base));
+});
+
+test("node text reader sorts names into the right fields", () => {
+  const cases = [
+    ["The Defender gains a Fury Buff every 10 seconds.", { grants: ["Fury"] }],
+    ["When the Attacker inflicts a Bleed or Poison Debuff, the Defender gains an Unstoppable Buff for 3 seconds.", { reacts: ["Bleed", "Poison"], grants: ["Unstoppable"] }],
+    ["The Defender is immune to Bleed and Incinerate.", { immune: ["Bleed", "Incinerate"] }],
+    ["The Defender is immune to all Debuffs.", { immune: ["Debuffs"] }],
+    ["Every 8 seconds, the Defender inflicts a Stun on the Attacker for 1.5 seconds.", { inflicts: ["Stun"] }],
+    ["The Attacker suffers a Power Drain of 10% each time they block.", { inflicts: ["Power Drain"] }],
+    ["The Attacker's Evade abilities are disabled.", { punishes: ["Evade"] }],
+    ["Fury Buffs on the Defender have their Potency increased by 100%.", { defenderLikes: ["Fury"] }],
+    ["Each time the Defender is struck by a Special Attack, they Regenerate 5% of their max Health.", { grants: ["Regeneration"] }],
+    ["Whenever the Defender is Bleeding, they gain Armor Up.", { reacts: ["Bleed"], grants: ["Armor Up"] }],
+    ["Attackers cannot Evade while the Defender has True Accuracy.", { punishes: ["Evade"], grants: ["True Accuracy"] }],
+    ["Landing a Heavy Attack grants the Attacker a Fury Buff.", {}],
+  ];
+  const fields = ["grants", "inflicts", "immune", "reacts", "punishes", "defenderLikes"];
+  for (const [text, want] of cases) {
+    const r = eng.parseNodeText(text);
+    for (const f of fields) assert.deepEqual(r[f], want[f] || [], `${f} for: ${text}`);
+  }
+});
+
+test("node text reader fills in answers and reports what it couldn't read", () => {
+  const r = eng.parseNodeText("The Defender gains Regeneration. Damage dealt by the Defender is increased by 20%.");
+  assert.ok(r.wants.includes("Heal Block"), "Regeneration's answers come from the library's Regeneration node");
+  assert.equal(r.unread.length, 1);
+  // Everything it outputs resolves when saved as a node.
+  const node = eng.resolveNode({ id: "t-parsed", name: "Parsed", ...r });
+  assert.equal(node._grants.length, r.grants.length);
+});
+
 test("describe groups abilities by buff/debuff/passive", () => {
   const d = eng.describe("Hit-Monkey");
   assert.ok(d.abilities.debuffs.includes("Bleed"));

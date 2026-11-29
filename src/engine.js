@@ -160,6 +160,23 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
 
   const counterValue = (abilityNm) => (BIG_COUNTERS.has(abilityNm) ? W.abilityCounterBig : W.abilityCounter);
 
+  // Effect name -> immunity base id ("Bleed" -> I1, "Debuffs" -> I45), by
+  // immunity name or by an ability that maps to an immunity.
+  const immByName = new Map();
+  for (const [id, im] of Object.entries(db.immunities)) {
+    if (im.q !== "") continue;
+    const k = norm(im.n);
+    if (!immByName.has(k) || (id.startsWith("I") && !immByName.get(k).startsWith("I"))) immByName.set(k, im.base);
+  }
+  function effectBase(name) {
+    const k = norm(name);
+    if (immByName.has(k)) return immByName.get(k);
+    if (k.endsWith("s") && immByName.has(k.slice(0, -1))) return immByName.get(k.slice(0, -1));
+    const id = abilityId(name);
+    const imm = id != null && db.abilities[id] && db.abilities[id].imm;
+    return imm ? (db.immunities[imm] ? db.immunities[imm].base : imm) : null;
+  }
+
   function resolveNode(n) {
     if (!n) return null;
     if (n._resolved) return n;
@@ -174,6 +191,9 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       _defLikes: ids(n.defenderLikes),
       _inflictImm: ids(n.inflicts).map((id) => db.abilities[id] && db.abilities[id].imm).filter(Boolean),
       _tags: n.counterTags || [],
+      _immune: (n.immune || []).map(effectBase).filter(Boolean),
+      _reacts: (n.reacts || []).map(effectBase).filter(Boolean),
+      _weight: Math.min(3, Math.max(0.25, Number(n.weight) || 1)),
       _resolved: true,
     };
   }
@@ -251,24 +271,32 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     const handled = [immHits.length ? `Immune to ${bySource(immHits)}` : "", purHits.length ? `Purifies ${bySource(purHits)}` : ""].filter(Boolean);
     if (immPts) add(Math.round(Math.min(W.immuneCap, immPts) * 10) / 10, handled.join("; "), "immune");
 
-    // 4. Your damage effects the defender ignores; 5. defender reacts to them
-    if (di) {
-      const mine = [...ai.inflicts.entries()].filter(([b]) => DAMAGE_IMMS.has(b));
-      if (mine.length) {
-        const blocked = mine.filter(([b]) => di.fullImm.has(b));
-        if (blocked.length) add(-Math.round(W.wastedDamage * (blocked.length / mine.length)), `${D.n} is immune to your ${blocked.map(([, id]) => abilityName(id)).join(", ")}`, "wasted");
-      }
-      let rx = 0; const rxNames = [];
-      for (const [b, id] of ai.inflicts) if (di.re.has(b)) { rx += W.react; rxNames.push(abilityName(id)); }
-      if (rx) add(-Math.min(W.reactCap, rx), `${D.n} reacts to ${rxNames.join(", ")}`, "react");
+    // 4. Your damage effects the defender ignores; 5. defender reacts to them.
+    // Both come from the defender and from nodes ("immune", "reacts").
+    const defImm = new Map(), defRe = new Map(); // base -> where it comes from
+    if (di) { for (const b of di.fullImm) defImm.set(b, D.n); for (const b of di.re) defRe.set(b, D.n); }
+    for (const n of nodes) {
+      for (const b of n._immune) if (!defImm.has(b)) defImm.set(b, n.name);
+      for (const b of n._reacts) if (!defRe.has(b)) defRe.set(b, n.name);
     }
+    const from = (srcs) => { const u = [...new Set(srcs)]; return u.length === 1 && D && u[0] === D.n ? D.n : `Defender (${u.join(", ")})`; };
+    const mine = [...ai.inflicts.entries()].filter(([b]) => DAMAGE_IMMS.has(b));
+    if (mine.length && defImm.size) {
+      const immuneTo = (b) => defImm.get(b) || (ai.debuffBases.has(b) ? defImm.get("I45") : null); // I45 = all Debuffs
+      const blocked = mine.filter(([b]) => immuneTo(b));
+      if (blocked.length) add(-Math.round(W.wastedDamage * (blocked.length / mine.length)), `${from(blocked.map(([b]) => immuneTo(b)))} is immune to your ${blocked.map(([, id]) => abilityName(id)).join(", ")}`, "wasted");
+    }
+    let rx = 0; const rxNames = [], rxSrc = [];
+    for (const [b, id] of ai.inflicts) if (defRe.has(b)) { rx += W.react; rxNames.push(abilityName(id)); rxSrc.push(defRe.get(b)); }
+    if (rx) add(-Math.min(W.reactCap, rx), `${from(rxSrc)} reacts to ${rxNames.join(", ")}`, "react");
 
     // 6. Nodes. Each node is one problem to solve, so its credit is capped as a
     // whole: the tag, the best single counter to what it grants (Evade and Miss
     // are the same problem), and the abilities it calls for.
-    const groups = nodes.map((n) => ({ name: n.name, tags: n._tags, grants: n._grants, wants: n._wants, punishes: n._punishes }));
+    // A node's weight (0.25-3, default 1) scales how much answering it matters.
+    const groups = nodes.map((n) => ({ name: n.name, tags: n._tags, grants: n._grants, wants: n._wants, punishes: n._punishes, weight: n._weight }));
     const extra = (fight.grants || []).map(abilityId).filter((id) => id != null);
-    if (extra.length) groups.push({ name: "Defender gains", tags: [], grants: extra, wants: [], punishes: [] });
+    if (extra.length) groups.push({ name: "Defender gains", tags: [], grants: extra, wants: [], punishes: [], weight: 1 });
     for (const g of groups) {
       let pts = 0; const parts = [];
       if (g.tags.some((t) => ai.tags.has(t))) { pts += W.nodeTag; parts.push("mcoc.gg tags for it"); }
@@ -283,9 +311,9 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       let w = 0; const wn = [];
       for (const id of g.wants) if (ai.abil.has(id)) { w += W.nodeWant; wn.push(abilityName(id)); }
       if (w) { pts += Math.min(W.nodeWantCap, w); parts.push(`brings ${wn.join(", ")}`); }
-      if (pts) add(Math.min(W.nodeCap, pts), `${g.name}: ${parts.join("; ")}`, "node");
+      if (pts) add(Math.round(Math.min(W.nodeCap, pts) * g.weight * 10) / 10, `${g.name}: ${parts.join("; ")}`, "node");
       const pn = g.punishes.filter((id) => ai.abil.has(id)).map(abilityName);
-      if (pn.length) add(-W.nodePunish * pn.length, `${g.name} shuts down your ${pn.join(", ")}`, "node");
+      if (pn.length) add(-Math.round(W.nodePunish * pn.length * g.weight * 10) / 10, `${g.name} shuts down your ${pn.join(", ")}`, "node");
     }
 
     // 7. Class
@@ -415,8 +443,8 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   const PRESSURE_K = 5;
   const PRESSURE_POOL = 25; // attackers rescored on a node: top N vs the defender plus top N vs the node
   const pressureCache = new Map();
-  const nodeKey = (n) => JSON.stringify([n.id, n.grants, n.inflicts, n.wants, n.punishes, n.counterTags]);
-  const affectsAttack = (n) => !!(n && (n._tags.length || n._grants.length || n._inflictImm.length || n._wants.length || n._punishes.length));
+  const nodeKey = (n) => JSON.stringify([n.id, n.grants, n.inflicts, n.wants, n.punishes, n.counterTags, n.immune, n.reacts, n.weight]);
+  const affectsAttack = (n) => !!(n && (n._tags.length || n._grants.length || n._inflictImm.length || n._wants.length || n._punishes.length || n._immune.length || n._reacts.length));
   const topOf = (cands, fight) => cands
     .map((a) => ({ champion: a, score: scoreAttack(a, fight).score }))
     .sort((x, y) => y.score - x.score);
@@ -553,6 +581,97 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     return out;
   }
 
+  // ---------------- node text ----------------
+  // Reads a node's in-game description into node fields. It's a heuristic
+  // meant to pre-fill the Nodes form for a person to check: it finds mcoc.gg
+  // ability and effect names (capitalised, as the game writes them) and sorts
+  // each by the words around it.
+  const TEXT_SKIP = new Set(["prefight", "crossfightability", "jiggywithit"]);
+  const TEXT_ALIASES = { Regenerate: "Regeneration", Regenerates: "Regeneration", Regenerating: "Regeneration", Stunned: "Stun", Stunning: "Stun",
+    Nullified: "Nullify", Nullifies: "Nullify", Petrified: "Petrify", Purified: "Purify", Purifies: "Purify", Evasion: "Evade", "Heal Blocked": "Heal Block" };
+  let textTerms = null;
+  function terms() {
+    if (textTerms) return textTerms;
+    const list = [];
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = (nm) => esc(nm) + (/e$/i.test(nm) ? `(?:s|d|ing)?|${esc(nm.slice(0, -1))}(?:ing|ed)` : "(?:s|es|ed|ing)?");
+    for (const [id, a] of Object.entries(db.abilities)) {
+      if (TEXT_SKIP.has(norm(a.n)) || a.n.length < 3) continue;
+      list.push({ name: a.n, ability: Number(id), re: pattern(a.n) });
+    }
+    for (const [alias, nm] of Object.entries(TEXT_ALIASES)) { const id = abilityId(nm); if (id != null) list.push({ name: nm, ability: id, re: esc(alias) }); }
+    const seen = new Set(list.map((t) => norm(t.name)));
+    for (const im of Object.values(db.immunities)) { // effects only nameable as immunities: Debuffs, Buffs, Critical Hits...
+      if (im.q !== "" || seen.has(norm(im.n)) || /^[PCT]\d/.test(im.base)) continue;
+      seen.add(norm(im.n));
+      list.push({ name: im.n, ability: null, re: esc(im.n) + "s?" });
+    }
+    list.sort((a, b) => b.name.length - a.name.length);
+    for (const t of list) t.rx = new RegExp(`(?<![A-Za-z-])(?:${t.re})(?![A-Za-z])`, "gi");
+    return (textTerms = list);
+  }
+
+  const ATK = "(?:attackers?|opponents?|enemy|enemies)";
+  // Who the nearest subject before a name is: the attacker or the defender.
+  const lastSubject = (before) => {
+    const a = [...before.matchAll(new RegExp(`\\b${ATK}\\b`, "g"))].pop()?.index ?? -1;
+    const d = [...before.matchAll(/\b(?:defenders?|they|their|this champion)\b/g)].pop()?.index ?? -1;
+    return a > d ? "atk" : d >= 0 ? "def" : null;
+  };
+  function parseNodeText(text) {
+    const out = { grants: [], inflicts: [], immune: [], reacts: [], punishes: [], defenderLikes: [], wants: [], found: [], unread: [] };
+    const push = (field, name, sentence) => {
+      if (!out[field].includes(name)) out[field].push(name);
+      out.found.push({ field, name, sentence });
+    };
+    const sentences = String(text || "").split(/(?<=[.!?;])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+    for (const sentence of sentences) {
+      // Find names, longest first, without overlaps. Game text capitalises effects.
+      const taken = [], hits = [];
+      for (const t of terms()) {
+        for (const m of sentence.matchAll(t.rx)) {
+          const a = m.index, b = a + m[0].length;
+          if (!/[A-Z]/.test(sentence[a]) || taken.some(([x, y]) => a < y && b > x)) continue;
+          taken.push([a, b]); hits.push({ ...t, at: a, end: b });
+        }
+      }
+      if (!hits.length) { out.unread.push(sentence); continue; }
+      const low = sentence.toLowerCase();
+      const cond = /^(?:when|whenever|if|while|each time|every time|after|once)\b/.test(low) ? low.indexOf(",") : -1;
+      let used = 0;
+      for (const h of hits.sort((x, y) => x.at - y.at)) {
+        const ab = h.ability != null ? db.abilities[h.ability] : null;
+        const isEffect = !!(ab ? ab.imm : true); // something that can be put on a champion
+        const clauseStart = Math.max(low.lastIndexOf(",", h.at) + 1, cond >= 0 && h.at > cond ? cond + 1 : 0);
+        const before = low.slice(cond >= 0 && h.at < cond ? 0 : clauseStart, h.at);
+        const after = low.slice(h.end, (low.indexOf(",", h.end) + 1 || low.length + 1) - 1);
+        let field = null;
+        if (/immun(?:e|ity)\b[^.]*$/.test(before) || /^\s*immunity/.test(after)) field = "immune";
+        else if (cond >= 0 && h.at < cond) {
+          if (isEffect && (/(inflict|appl(?:y|ies)|place|trigger)/.test(before + after) || /\b(?:defender|they)\b[^,]*\b(?:is|are|has|have|suffers?|under|affected)\b/.test(before))) field = "reacts";
+          else if (new RegExp(`\\b${ATK}\\b`).test(before)) field = "punishes";
+          else if (ab) field = "defenderLikes";
+        } else if (isEffect && ab && ((/(inflict|place|appl(?:y|ies))\w*/.test(before) && new RegExp(`\\b(?:on|to)\\s+(?:the\\s+)?${ATK}`).test(after))
+            || new RegExp(`\\b${ATK}\\b[^,]*\\b(?:is|are|becomes?|gets?|suffers?|receives?|takes?|afflicted)\\b[^,]*$`).test(before)
+            || new RegExp(`^\\w*\\s+(?:the\\s+)?${ATK}\\b`).test(after))) field = "inflicts";
+        else if (ab && lastSubject(before) === "atk" && /(cannot|can't|can not|unable|disabled|fails?|removed|reduced|prevented|no longer)/.test(low)) field = "punishes";
+        else if (ab && (lastSubject(before) === "atk" || new RegExp(`\\b(?:grants?|gives?)\\s+(?:the\\s+)?${ATK}\\b`).test(before))) field = null; // helps the attacker: not a node field
+        else if (ab && /(potency|duration|ability accuracy|chance)\b/.test(low) && /(increas|boost|doubl|extend)/.test(low) && !/\b(?:gains?|grants?)\b/.test(before)) field = "defenderLikes";
+        else if (ab) field = "grants";
+        if (field) { push(field, h.name, sentence); used++; }
+      }
+      if (!used) out.unread.push(sentence);
+    }
+    // Abilities that answer what the node grants, from the node types in the library.
+    for (const g of out.grants) {
+      for (const n of nodeLibrary.nodes) {
+        if (n.kind !== "type" || !(n.grants || []).some((x) => norm(x) === norm(g))) continue;
+        for (const w of n.wants || []) if (!out.wants.includes(w)) out.wants.push(w);
+      }
+    }
+    return out;
+  }
+
   // ---------------- lookup helpers ----------------
   function describe(champ) {
     const c = findChampion(champ);
@@ -590,7 +709,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
 
   return {
     db, weights: W, nodeLibrary,
-    findChampion, searchChampions, abilityId, abilityName, tagName, className, resolveNode,
-    scoreAttack, rankAttackers, planPath, scoreDefender, planDefense, attackPressure, describe, tierFor,
+    findChampion, searchChampions, abilityId, abilityName, effectBase, tagName, className, resolveNode,
+    scoreAttack, rankAttackers, planPath, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
   };
 }

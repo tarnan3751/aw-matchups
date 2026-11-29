@@ -229,12 +229,20 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:13px;c
       <form class="form" id="nodeForm" style="margin-top:12px">
         <label>Name<input id="nf-name" required></label>
         <label>Handled by mcoc.gg tag<select id="nf-tag"><option value="">None</option></select></label>
+        <div style="grid-column:1/-1;display:flex;flex-direction:column;gap:6px">
+          <label>Paste the node's in-game text<textarea id="nf-text" placeholder="When the Attacker inflicts a Bleed Debuff, the Defender gains an Unstoppable Buff for 3 seconds."></textarea></label>
+          <div class="row"><button class="btn small" type="button" id="nf-read">Fill fields from text</button><span class="note">Check the result: it reads ability names and the words around them.</span></div>
+          <div id="nf-readout" class="note"></div>
+        </div>
         <label style="grid-column:1/-1">What it does<input id="nf-desc"></label>
         <label>Defender gains<textarea id="nf-grants" placeholder="Unstoppable, Evade"></textarea></label>
         <label>Inflicts on attacker<textarea id="nf-inflicts" placeholder="Bleed, Stun"></textarea></label>
+        <label>Defender is immune to<textarea id="nf-immune" placeholder="Bleed, Debuffs"></textarea></label>
+        <label>Defender punishes these effects<textarea id="nf-reacts" placeholder="Poison"></textarea></label>
         <label>Attacker abilities that help<textarea id="nf-wants" placeholder="Nullify, Heal Block"></textarea></label>
         <label>Attacker abilities it punishes<textarea id="nf-punishes" placeholder="Evade"></textarea></label>
         <label>Defender abilities it boosts<textarea id="nf-likes" placeholder="Regeneration"></textarea></label>
+        <label>How much it matters<select id="nf-weight"><option value="0.5">Mild (×0.5)</option><option value="1" selected>Normal</option><option value="1.5">Nasty (×1.5)</option><option value="2">Brutal (×2)</option></select></label>
         <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><button class="btn primary" type="submit">Save node</button><button class="btn" type="button" id="nf-cancel">Clear</button></div>
       </form>
       <p class="msg" id="nodeMsg"></p>

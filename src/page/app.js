@@ -226,12 +226,25 @@ import { createEngine, NODE_TAGS } from "./engine.js";
 
   // ---------- nodes ----------
   let editing = null;
+  const NODE_FIELDS = [["nf-grants", "grants"], ["nf-inflicts", "inflicts"], ["nf-immune", "immune"], ["nf-reacts", "reacts"], ["nf-wants", "wants"], ["nf-punishes", "punishes"], ["nf-likes", "defenderLikes"]];
+  const FIELD_LABEL = { grants: "Defender gains", inflicts: "Inflicts on attacker", immune: "Defender immune to", reacts: "Defender punishes", wants: "Helps", punishes: "Shuts down", defenderLikes: "Boosts" };
+
+  function readNodeText() {
+    const text = $("nf-text").value.trim();
+    if (!text) { $("nf-readout").textContent = "Paste the node text first."; return; }
+    const r = eng.parseNodeText(text);
+    for (const [id, k] of NODE_FIELDS) $(id).value = r[k].join(", ");
+    if (!$("nf-desc").value.trim()) $("nf-desc").value = text;
+    const found = Object.keys(FIELD_LABEL).filter((k) => r[k].length).map((k) => `<li><b>${FIELD_LABEL[k]}:</b> ${esc(r[k].join(", "))}${k === "wants" ? " <span class=\"note\">(answers to what it grants)</span>" : ""}</li>`).join("");
+    const unread = r.unread.length ? `<p style="margin:6px 0 0"><b>Couldn't read</b> (add these by hand if they matter):</p><ul style="margin:2px 0 0">${r.unread.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+    $("nf-readout").innerHTML = (found ? `<ul style="margin:0">${found}</ul>` : "<p>No ability names found.</p>") + unread;
+  }
   function renderNodes() {
     const line = (label, arr) => (arr && arr.length ? `<p><b>${label}:</b> ${esc(arr.join(", "))}</p>` : "");
     $("nodeList").innerHTML = lib.nodes.map((n) => `<div class="nodecard"><div class="row" style="justify-content:space-between"><h3>${esc(n.name)}</h3><span class="badge">${n.kind === "aw" ? "AW node" : n.kind === "custom" ? "Yours" : "Node type"}</span></div>
       ${n.desc ? `<p>${esc(n.desc)}</p>` : ""}
       ${line("Handled by tag", (n.counterTags || []).map((t) => eng.tagName(t).replace(/^AW: /, "#")))}
-      ${line("Defender gains", n.grants)}${line("Inflicts", n.inflicts)}${line("Helps", n.wants)}${line("Punishes", n.punishes)}${line("Boosts defenders with", n.defenderLikes)}
+      ${line("Defender gains", n.grants)}${line("Inflicts", n.inflicts)}${line("Defender immune to", n.immune)}${line("Defender punishes", n.reacts)}${line("Helps", n.wants)}${line("Shuts down", n.punishes)}${line("Boosts defenders with", n.defenderLikes)}${n.weight && Number(n.weight) !== 1 ? `<p><b>Weight:</b> ×${esc(n.weight)}</p>` : ""}
       <div class="acts"><button class="btn small" type="button" data-act="editNode" data-id="${esc(n.id)}">Edit</button>${(S.customNodes || []).some((c) => c.id === n.id) ? `<button class="btn small" type="button" data-act="delCustom" data-id="${esc(n.id)}">${data.nodes.nodes.some((b) => b.id === n.id) ? "Revert" : "Delete"}</button>` : ""}</div></div>`).join("");
     $("nf-tag").innerHTML = `<option value="">None</option>` + Object.keys(eng.db.tags).filter((t) => t.startsWith("AW")).map((t) => `<option value="${t}">${esc(eng.tagName(t))}</option>`).join("");
     $("nodesJson").value = JSON.stringify({ nodes: lib.nodes }, null, 1);
@@ -243,7 +256,10 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     $("nf-name").value = n?.name || "";
     $("nf-tag").value = (n?.counterTags || [])[0] || "";
     $("nf-desc").value = n?.desc || "";
-    for (const [id, k] of [["nf-grants", "grants"], ["nf-inflicts", "inflicts"], ["nf-wants", "wants"], ["nf-punishes", "punishes"], ["nf-likes", "defenderLikes"]]) $(id).value = (n?.[k] || []).join(", ");
+    for (const [id, k] of NODE_FIELDS) $(id).value = (n?.[k] || []).join(", ");
+    $("nf-weight").value = String(n?.weight || 1);
+    $("nf-text").value = "";
+    $("nf-readout").innerHTML = "";
     $("nodeMsg").textContent = "";
   }
 
@@ -359,6 +375,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     });
     $("nodesCopy").addEventListener("click", () => copyText($("nodesJson").value, null, $("nodesJson")));
     $("nf-cancel").addEventListener("click", () => fillForm(null));
+    $("nf-read").addEventListener("click", readNodeText);
     $("nodeForm").addEventListener("submit", (ev) => {
       ev.preventDefault();
       const name = $("nf-name").value.trim();
@@ -369,9 +386,16 @@ import { createEngine, NODE_TAGS } from "./engine.js";
         if (aid == null) { unknown.push(s); return s; }
         return eng.abilityName(aid);
       });
+      // Immunities and punished effects can be effect names that aren't abilities (Debuffs, Critical Hits).
+      const effects = (id) => $(id).value.split(",").map((s) => s.trim()).filter(Boolean).filter((s) => {
+        if (eng.effectBase(s)) return true;
+        unknown.push(s); return false;
+      });
       const node = { id: editing || "custom-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + Date.now().toString(36), name, kind: "custom", desc: $("nf-desc").value.trim(),
-        counterTags: $("nf-tag").value ? [$("nf-tag").value] : [], grants: list("nf-grants"), inflicts: list("nf-inflicts"), wants: list("nf-wants"), punishes: list("nf-punishes"), defenderLikes: list("nf-likes") };
-      if (unknown.length) { $("nodeMsg").textContent = `Not mcoc.gg ability names: ${unknown.join(", ")}. Check spelling in the Lookup tab.`; return; }
+        counterTags: $("nf-tag").value ? [$("nf-tag").value] : [], grants: list("nf-grants"), inflicts: list("nf-inflicts"), immune: effects("nf-immune"), reacts: effects("nf-reacts"),
+        wants: list("nf-wants"), punishes: list("nf-punishes"), defenderLikes: list("nf-likes") };
+      if (Number($("nf-weight").value) !== 1) node.weight = Number($("nf-weight").value);
+      if (unknown.length) { $("nodeMsg").textContent = `Not mcoc.gg ability or effect names: ${unknown.join(", ")}. Check spelling in the Lookup tab.`; return; }
       const base = data.nodes.nodes.find((n) => n.id === node.id);
       if (base) node.kind = base.kind;
       S.customNodes = (S.customNodes || []).filter((c) => c.id !== node.id).concat(node);
