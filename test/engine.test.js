@@ -155,6 +155,65 @@ test("path planner fills the team even when the candidate pool is small", () => 
   assert.equal(plan.teams[0].members.length, 3);
 });
 
+function bestAssignmentTotal(res, slotCount) {
+  // Exhaustive: every way to put distinct champions in the slots.
+  const n = res.length;
+  let best = -Infinity;
+  const rec = (j, used, sum) => {
+    if (j === slotCount) { best = Math.max(best, sum); return; }
+    for (let i = 0; i < n; i++) if (!used.has(i)) { used.add(i); rec(j + 1, used, sum + res[i][j]); used.delete(i); }
+  };
+  rec(0, new Set(), 0);
+  return Math.round(best * 10) / 10;
+}
+
+test("defense placement maximises the total across slots", () => {
+  const small = roster.slice(0, 9);
+  const slotNodes = ["regen", "evade", "subdue", "auto-block"];
+  const res = eng.planDefense(small, { nodes: slotNodes });
+  const grid = small.map((r) => slotNodes.map((s) => eng.scoreDefender(r.name, s, { rosterEntry: r }).score));
+  const got = Math.round(res.placements.reduce((a, p) => a + p.result.score, 0) * 10) / 10;
+  assert.equal(got, bestAssignmentTotal(grid, slotNodes.length));
+  assert.equal(new Set(res.placements.map((p) => p.entry.champ.id)).size, slotNodes.length);
+});
+
+test("defense fills what it can when there are more slots than champions", () => {
+  const res = eng.planDefense(roster.slice(0, 2), { count: 4 });
+  assert.equal(res.placements.length, 2);
+});
+
+test("defense uses every kind of node, including AW nodes with only a tag", () => {
+  const r = eng.scoreDefender("Enchantress", "subdue");
+  assert.ok(r.reasons.some((x) => x.kind === "node"), "Subdue should produce a node-fit reason");
+  const plain = eng.scoreDefender("Enchantress", null);
+  assert.ok(r.score >= plain.score);
+});
+
+test("node fit rewards a node the defender's best attackers don't already handle", () => {
+  const W = eng.weights;
+  for (const d of ["Baron Zemo", "Sersi", "Medusa"]) {
+    for (const nodeId of ["regen", "evade", "subdue"]) {
+      const fit = eng.scoreDefender(d, nodeId).reasons.filter((x) => x.kind === "node" && /attackers/.test(x.text));
+      assert.equal(fit.length, 1, `${d} on ${nodeId}`);
+      assert.ok(fit[0].pts >= 0 && fit[0].pts <= W.defNodeFit);
+      const gain = eng.attackPressure(d, nodeId).avg - eng.attackPressure(d).avg;
+      const expected = Math.round(W.defNodeFit * Math.max(0, Math.min(1, 1 - gain / W.nodeCap)) * 10) / 10;
+      assert.equal(fit[0].pts, expected);
+    }
+  }
+});
+
+test("attack pressure on a node is close to scoring every champion", () => {
+  for (const d of ["Baron Zemo", "Medusa", "Hyperion", "Onslaught"]) {
+    for (const nodeId of ["evade", "regen", "buffed", "subdue"]) {
+      const node = eng.resolveNode(nodeId);
+      const exact = db.champions.map((a) => eng.scoreAttack(a, { defender: d, nodes: [node] }).score)
+        .sort((a, b) => b - a).slice(0, 5).reduce((a, b) => a + b, 0) / 5;
+      assert.ok(Math.abs(exact - eng.attackPressure(d, nodeId).avg) <= 1, `${d}@${nodeId}`);
+    }
+  }
+});
+
 test("describe groups abilities by buff/debuff/passive", () => {
   const d = eng.describe("Hit-Monkey");
   assert.ok(d.abilities.debuffs.includes("Bleed"));

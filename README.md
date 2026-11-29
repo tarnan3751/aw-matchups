@@ -53,7 +53,9 @@ Defenders score on:
 - defensive kit
 - what they punish and are immune to
 - tactic
-- node fit
+- node fit: abilities the node boosts (+5 each), and up to +12 when the node is a separate problem from the defender's usual counters. That's measured by how much the node raises the average of the top 5 attack scores against the defender across every champion. If the defender's best attackers also handle the node, it adds little.
+
+Defense placement maximises the total score across all slots (Hungarian algorithm), so a strong defender isn't spent on one slot when another slot needs them more.
 
 ## Data
 

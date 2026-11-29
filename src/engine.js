@@ -42,6 +42,7 @@ export const WEIGHTS = {
   defImmunityCap: 8,
   defTactic: 12,
   defNodeLike: 5,
+  defNodeFit: 12,      // node adds a problem the defender's best attackers don't already solve
 };
 
 const BIG_COUNTERS = new Set([
@@ -358,6 +359,43 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   }
 
   // ---------------- defense ----------------
+
+  // How well the strongest attackers in the game do against a defender, on a
+  // node or not: the average of the top PRESSURE_K attack scores across every
+  // champion (no roster bonus). Defense uses it to see whether a node adds a
+  // new problem or just more credit for the attackers who already beat them.
+  const PRESSURE_K = 5;
+  const PRESSURE_POOL = 25; // attackers rescored on a node: top N vs the defender plus top N vs the node
+  const pressureCache = new Map();
+  const nodeKey = (n) => JSON.stringify([n.id, n.grants, n.inflicts, n.wants, n.punishes, n.counterTags]);
+  const affectsAttack = (n) => !!(n && (n._tags.length || n._grants.length || n._inflictImm.length || n._wants.length || n._punishes.length));
+  const topOf = (cands, fight) => cands
+    .map((a) => ({ champion: a, score: scoreAttack(a, fight).score }))
+    .sort((x, y) => y.score - x.score);
+  // Top PRESSURE_POOL plus anyone tied with the last of them (node-only scores tie a lot at the cap).
+  const poolOf = (list) => { const cut = list[Math.min(list.length, PRESSURE_POOL) - 1]?.score ?? -Infinity; return list.filter((x) => x.score >= cut); };
+  const avgTop = (list) => list.slice(0, PRESSURE_K).reduce((s, x) => s + x.score, 0) / Math.min(PRESSURE_K, list.length || 1);
+
+  function attackPressure(defender, node = null) {
+    const D = findChampion(defender);
+    const n = node ? resolveNode(node) : null;
+    const key = `${D.id}|${n ? nodeKey(n) : ""}`;
+    if (pressureCache.has(key)) return pressureCache.get(key);
+    let out;
+    if (!n) {
+      const list = topOf(db.champions, { defender: D });
+      out = { avg: avgTop(list), top: poolOf(list) };
+    } else {
+      const nk = `node|${nodeKey(n)}`;
+      if (!pressureCache.has(nk)) pressureCache.set(nk, { top: poolOf(topOf(db.champions, { nodes: [n] })) });
+      const cands = new Set([...attackPressure(D).top, ...pressureCache.get(nk).top].map((x) => x.champion));
+      const list = topOf([...cands], { defender: D, nodes: [n] });
+      out = { avg: avgTop(list), top: poolOf(list) };
+    }
+    pressureCache.set(key, out);
+    return out;
+  }
+
   function scoreDefender(defender, node, opts = {}) {
     const D = findChampion(defender);
     const di = info.get(D.id);
@@ -382,6 +420,18 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     if (n) {
       const likes = n._defLikes.filter((id) => di.abil.has(id)).map(abilityName);
       if (likes.length) add(likes.length * W.defNodeLike, `${n.name} boosts their ${likes.join(", ")}`, "node");
+      // Node fit: does the node add a problem the defender's best attackers
+      // don't already solve? If their top answers also handle the node, it adds
+      // little; if the node's answers are different champions, it stacks.
+      if (opts.nodeFit !== false && affectsAttack(n)) {
+        const gain = attackPressure(D, n).avg - attackPressure(D).avg;
+        const fit = Math.round(W.defNodeFit * Math.max(0, Math.min(1, 1 - gain / W.nodeCap)) * 10) / 10;
+        const g = Math.round(gain);
+        add(fit, gain <= W.nodeCap / 3
+          ? `${n.name} is a separate problem from ${D.n}'s best attackers (${g >= 0 ? "+" : ""}${g} for them)`
+          : `${D.n}'s best attackers also handle ${n.name} (+${g} for them)`, "node");
+        if (!fit) reasons.push({ pts: 0, text: `${D.n}'s best attackers also handle ${n.name} (+${g} for them)`, kind: "node" });
+      }
     }
     score += rosterBonus(opts.rosterEntry, reasons);
     reasons.sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts));
@@ -389,24 +439,70 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   }
 
   // Assign defenders to nodes (or just rank the best `count` if no nodes given).
+  // Placement maximises the total score over all slots (Hungarian algorithm),
+  // so one strong slot doesn't take the only good fit for another.
   function planDefense(roster, opts = {}) {
     const entries = rosterEntries(roster).filter((e) => !(opts.excluded || []).some((x) => findChampion(x)?.id === e.champ.id));
     const slots = opts.nodes && opts.nodes.length ? opts.nodes : Array.from({ length: opts.count || 5 }, () => null);
-    const cells = [];
-    entries.forEach((e, i) => slots.forEach((s, j) => cells.push({ i, j, r: scoreDefender(e.champ, s, { ...opts, rosterEntry: e }) })));
-    cells.sort((a, b) => b.r.score - a.r.score);
-    const usedI = new Set(), usedJ = new Set(), placements = [];
-    for (const c of cells) {
-      if (usedI.has(c.i) || usedJ.has(c.j)) continue;
-      usedI.add(c.i); usedJ.add(c.j);
-      placements.push({ slot: c.j, node: slots[c.j], entry: entries[c.i], result: c.r });
-      if (usedJ.size === slots.length) break;
-    }
-    placements.sort((a, b) => a.slot - b.slot);
+    const nodesR = slots.map((s) => (s ? resolveNode(s) : null));
     const ranking = entries
       .map((e) => ({ entry: e, result: scoreDefender(e.champ, null, { ...opts, rosterEntry: e }) }))
       .sort((a, b) => b.result.score - a.result.score);
+    if (!entries.length) return { placements: [], ranking };
+
+    // Score every defender on every slot without node fit (cheap), then add node
+    // fit for the defenders who could plausibly win each slot. Node fit is worth
+    // at most defNodeFit, so the rest are too far behind to matter.
+    const S = entries.map((e) => nodesR.map((n) => scoreDefender(e.champ, n, { ...opts, rosterEntry: e, nodeFit: false })));
+    nodesR.forEach((n, j) => {
+      if (!affectsAttack(n)) return;
+      const order = entries.map((_, i) => i).sort((a, b) => S[b][j].score - S[a][j].score);
+      const cutoff = S[order[Math.min(order.length, slots.length) - 1]][j].score - W.defNodeFit;
+      for (const i of order) {
+        if (S[i][j].score < cutoff) break;
+        S[i][j] = scoreDefender(entries[i].champ, n, { ...opts, rosterEntry: entries[i] });
+      }
+    });
+
+    // Rows = slots, columns = defenders (padded with empty seats if the roster is short).
+    const m = Math.max(entries.length, slots.length);
+    const EMPTY = -1000;
+    const cost = slots.map((_, j) => Array.from({ length: m }, (_, i) => -(i < entries.length ? S[i][j].score : EMPTY)));
+    const pick = hungarian(cost);
+    const placements = [];
+    pick.forEach((i, j) => { if (i >= 0 && i < entries.length) placements.push({ slot: j, node: slots[j], entry: entries[i], result: S[i][j] }); });
     return { placements, ranking };
+  }
+
+  // Minimum-cost assignment of n rows to m >= n columns. Returns the column for each row.
+  function hungarian(cost) {
+    const n = cost.length, m = cost[0].length;
+    const u = new Array(n + 1).fill(0), v = new Array(m + 1).fill(0);
+    const p = new Array(m + 1).fill(0), way = new Array(m + 1).fill(0);
+    for (let i = 1; i <= n; i++) {
+      p[0] = i;
+      let j0 = 0;
+      const minv = new Array(m + 1).fill(Infinity), used = new Array(m + 1).fill(false);
+      do {
+        used[j0] = true;
+        const i0 = p[j0];
+        let delta = Infinity, j1 = 0;
+        for (let j = 1; j <= m; j++) {
+          if (used[j]) continue;
+          const cur = cost[i0 - 1][j - 1] - u[i0] - v[j];
+          if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+          if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+        }
+        for (let j = 0; j <= m; j++) {
+          if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta;
+        }
+        j0 = j1;
+      } while (p[j0] !== 0);
+      do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
+    }
+    const out = new Array(n).fill(-1);
+    for (let j = 1; j <= m; j++) if (p[j]) out[p[j] - 1] = j - 1;
+    return out;
   }
 
   // ---------------- lookup helpers ----------------
@@ -447,6 +543,6 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   return {
     db, weights: W, nodeLibrary,
     findChampion, searchChampions, abilityId, abilityName, tagName, className, resolveNode,
-    scoreAttack, rankAttackers, planPath, scoreDefender, planDefense, describe, tierFor,
+    scoreAttack, rankAttackers, planPath, scoreDefender, planDefense, attackPressure, describe, tierFor,
   };
 }

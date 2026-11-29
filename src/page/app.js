@@ -51,11 +51,12 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     return `<option value="">None</option>` + tags.map((t) => `<option value="${t}"${t === sel ? " selected" : ""}>${esc(tacticLabel(t))}</option>`).join("");
   }
 
+  const NODE_GROUPS = [["AW nodes", (n) => n.kind === "aw"], ["Node types", (n) => n.kind === "type"], ["Your nodes", (n) => n.kind === "custom"]];
+
   function nodeOptions() {
-    const groups = [["AW nodes", (n) => n.kind === "aw"], ["Node types", (n) => n.kind === "type"], ["Your nodes", (n) => n.kind === "custom"]];
     const defAbilities = Object.entries(eng.db.abilities).filter(([, a]) => a.def).map(([, a]) => a.n).sort();
     return `<option value="">+ Add node or effect</option>` +
-      groups.map(([label, test]) => {
+      NODE_GROUPS.map(([label, test]) => {
         const list = lib.nodes.filter(test);
         return list.length ? `<optgroup label="${label}">${list.map((n) => `<option value="node:${esc(n.id)}">${esc(n.name)}</option>`).join("")}</optgroup>` : "";
       }).join("") +
@@ -110,6 +111,9 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     </div>`).join("");
   }
 
+  // Slot cards show few lines; lead with why this node suits (or doesn't suit) the defender.
+  const nodeFirst = (reasons) => [...reasons.filter((r) => r.kind === "node"), ...reasons.filter((r) => r.kind !== "node")];
+
   function reasonsHtml(reasons, n = 4) {
     return `<ul class="why">${reasons.slice(0, n).map((r) => `<li><span class="${r.pts >= 0 ? "p" : "m"}">${fmt(r.pts)}</span>${esc(r.text)}</li>`).join("")}</ul>`;
   }
@@ -160,11 +164,14 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     $("slotCount").textContent = `${S.slots.length} node${S.slots.length === 1 ? "" : "s"}`;
     const tactics = S.defTactic ? [S.defTactic] : [];
     const res = eng.planDefense(S.roster, { nodes: S.slots.map((s) => s || null), defenderTactics: tactics, excluded: S.defExcluded });
-    const nodeOpts = (sel) => `<option value="">Any node</option>` + lib.nodes.filter((n) => n.defenderLikes?.length || n.kind === "custom").map((n) => `<option value="${esc(n.id)}"${n.id === sel ? " selected" : ""}>${esc(n.name)}</option>`).join("");
+    const nodeOpts = (sel) => `<option value="">Any node</option>` + NODE_GROUPS.map(([label, test]) => {
+      const list = lib.nodes.filter(test);
+      return list.length ? `<optgroup label="${label}">${list.map((n) => `<option value="${esc(n.id)}"${n.id === sel ? " selected" : ""}>${esc(n.name)}</option>`).join("")}</optgroup>` : "";
+    }).join("");
     $("slots").innerHTML = S.slots.map((s, j) => {
       const p = res.placements.find((x) => x.slot === j);
       return `<div class="slot"><div class="fhead"><span class="node">${j + 1}</span><select id="slot-${j}" data-act="slotNode" data-j="${j}" aria-label="Node for defender ${j + 1}">${nodeOpts(s)}</select></div>
-        ${p ? `<div class="who">${dot(p.entry.champ)}${esc(p.entry.champ.n)} <span class="score" style="margin-left:auto">${Math.round(p.result.score)}</span></div>${reasonsHtml(p.result.reasons, 3)}` : `<p class="note">No defender left</p>`}</div>`;
+        ${p ? `<div class="who">${dot(p.entry.champ)}${esc(p.entry.champ.n)} <span class="score" style="margin-left:auto">${Math.round(p.result.score)}</span></div>${reasonsHtml(s ? nodeFirst(p.result.reasons) : p.result.reasons, 3)}` : `<p class="note">No defender left</p>`}</div>`;
     }).join("");
     $("skipChips").innerHTML = S.defExcluded.map((n) => `<span class="chip">Skip ${esc(n)}<button class="x" type="button" data-act="unskipDef" data-n="${esc(n)}" aria-label="Stop skipping ${esc(n)}">×</button></span>`).join("");
     const list = res.ranking.slice(0, 20);
