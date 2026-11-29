@@ -198,6 +198,58 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     };
   }
 
+  // How well a champion's purify types clear an effect (0, 0.5 or 1).
+  function purifyFactorOf(ai, base) {
+    let f = 0;
+    const cat = base ? purifyCategory(base) : "other";
+    for (const t of ai.purify) f = Math.max(f, PURIFY[t][cat] || 0, base === "I1" ? PURIFY[t].bleed || 0 : 0);
+    return f;
+  }
+
+  // A fight with the path-wide nodes added (no duplicates).
+  function withPathNodes(fight, pathNodes = []) {
+    if (!pathNodes || !pathNodes.length) return fight;
+    const key = (n) => (typeof n === "string" ? n : n.id || n.name);
+    const own = fight.nodes || [];
+    return { ...fight, nodes: [...pathNodes.filter((p) => !own.some((n) => key(n) === key(p))), ...own] };
+  }
+
+  // The problems in a fight an attacker should have an answer for: the
+  // defender's big defensive abilities (Evade, Unstoppable, Regeneration...),
+  // each node as a whole, and each effect a node puts on the attacker.
+  function fightThreats(fight) {
+    const D = fight.defender ? findChampion(fight.defender) : null;
+    const nodes = (fight.nodes || []).map(resolveNode).filter(Boolean);
+    const out = [];
+    if (D) {
+      for (const [id] of D.a) {
+        const a = db.abilities[id];
+        // A listed mcoc.gg counter for the defender is taken to handle their kit.
+        if (a && a.def && BIG_COUNTERS.has(a.n)) out.push({ label: `${D.n}'s ${a.n}`, handles: (ai) => ai.xc.has(D.id) || ai.xa.has(id) });
+      }
+    }
+    for (const n of nodes) {
+      if (n._tags.length || n._grants.length || n._wants.length) {
+        out.push({ label: `${n.name} node`, handles: (ai) => n._tags.some((t) => ai.tags.has(t)) || n._grants.some((id) => ai.xa.has(id)) || n._wants.some((id) => ai.abil.has(id)) });
+      }
+      for (const imm of n._inflictImm) {
+        const b = db.immunities[imm]?.base || imm;
+        out.push({ label: `${immName(imm)} (${n.name})`, handles: (ai) => ai.fullImm.has(b) || ai.partImm.has(b) || (!NOT_PURIFIABLE.has(b) && purifyFactorOf(ai, b) >= 0.5) });
+      }
+    }
+    for (const name of fight.grants || []) {
+      const id = abilityId(name);
+      if (id != null) out.push({ label: `Defender gains ${abilityName(id)}`, handles: (ai) => ai.xa.has(id) });
+    }
+    return out;
+  }
+
+  // Threats in a fight this attacker has no answer for.
+  function unanswered(attacker, fight) {
+    const ai = info.get(findChampion(attacker).id);
+    return fightThreats(fight).filter((t) => !t.handles(ai)).map((t) => t.label);
+  }
+
   function rosterBonus(entry, reasons) {
     if (!entry) return 0;
     let pts = 0;
@@ -246,12 +298,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       const b = db.immunities[imm]?.base || imm;
       if (!incoming.has(b)) incoming.set(b, { base: b, src: n.name, node: true, name: immName(imm), debuff: true });
     }
-    const purifyFactor = (base) => {
-      let f = 0;
-      const cat = base ? purifyCategory(base) : "other";
-      for (const t of ai.purify) f = Math.max(f, PURIFY[t][cat] || 0, base === "I1" ? PURIFY[t].bleed || 0 : 0);
-      return f;
-    };
+    const purifyFactor = (base) => purifyFactorOf(ai, base);
     let immPts = 0; const immHits = [], purHits = [];
     for (const inc of incoming.values()) {
       const { base, debuff } = inc;
@@ -364,11 +411,13 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     const valid = fights.filter((f) => f.defender || (f.nodes && f.nodes.length) || (f.grants && f.grants.length));
     if (!valid.length || !entries.length) return { teams: [], fights: valid, entries, matrix: [] };
 
-    const resolved = valid.map((f) => ({ ...f, nodes: (f.nodes || []).map(resolveNode).filter(Boolean) }));
+    const resolved = valid.map((f) => { const g = withPathNodes(f, opts.pathNodes); return { ...g, nodes: (g.nodes || []).map(resolveNode).filter(Boolean) }; });
+    // Fight weight: a boss (2) or mini-boss (1.5) counts more than a normal fight (1).
+    const fw = valid.map((f) => Math.min(3, Math.max(0.25, Number(f.weight) || 1)));
     const matrix = entries.map((e) => resolved.map((f) => scoreAttack(e.champ, f, { ...opts, rosterEntry: e })));
     const F = valid.length;
     const credit = (s) => Math.min(s, W.fightCap) - Math.max(0, W.fightFloor - s);
-    const C = matrix.map((row) => row.map((r) => credit(r.score)));
+    const C = matrix.map((row) => row.map((r, j) => credit(r.score) * fw[j]));
 
     // Candidate pool: top 14 per fight + locked. If that leaves too few to fill
     // the team, fall back to the whole roster.
@@ -431,6 +480,17 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       }
     };
     if (need === 0) { if (lockedIdx.length) record(lockedIdx, sum(start)); } else search(0, [], start);
+    // For the teams returned: what each fight's pick doesn't answer, and who on the team does.
+    const threats = resolved.map(fightThreats);
+    for (const team of top) {
+      for (const a of team.assign) {
+        const pick = info.get(entries[a.index].champ.id);
+        a.gaps = threats[a.fight].filter((t) => !t.handles(pick)).map((t) => ({
+          label: t.label,
+          others: team.members.filter((m) => m.champ.id !== entries[a.index].champ.id && t.handles(info.get(m.champ.id))).map((m) => m.champ.n),
+        }));
+      }
+    }
     return { teams: top, fights: valid, entries, matrix };
   }
 
@@ -709,7 +769,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
 
   return {
     db, weights: W, nodeLibrary,
-    findChampion, searchChampions, abilityId, abilityName, effectBase, tagName, className, resolveNode,
+    findChampion, searchChampions, abilityId, abilityName, effectBase, tagName, className, resolveNode, withPathNodes, fightThreats, unanswered,
     scoreAttack, rankAttackers, planPath, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
   };
 }

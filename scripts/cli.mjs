@@ -2,7 +2,8 @@
 // Terminal front end for the engine.
 //
 //   npm run cli -- attack "Dark Phoenix" [--node regen] [--grant Unstoppable] [--all]
-//   npm run cli -- path "Hyperion@power-gain" "Dark Phoenix" "Medusa@evade" [--team 3]
+//   npm run cli -- path "Hyperion@power-gain" "Dark Phoenix" "Medusa@evade+boss" [--team 3] [--path-node stun-on-attacker]
+//     +boss / +mini on a fight makes it count double / one and a half times; --path-node applies a node to every fight
 //   npm run cli -- defense [--count 5] [--tactic AW27]
 //   npm run cli -- lookup "Hit-Monkey"
 //   npm run cli -- nodes
@@ -30,16 +31,23 @@ const tactic = (k) => (flags[k] || []).filter((x) => x !== true);
 const sign = (n) => (n > 0 ? "+" : "") + Math.round(n);
 const why = (r, n = 4) => r.reasons.slice(0, n).map((x) => `${sign(x.pts)} ${x.text}`).join("; ");
 
+const FIGHT_WEIGHTS = { boss: 2, mini: 1.5, miniboss: 1.5 };
 function fightFrom(spec, extraNodes = [], grants = []) {
-  const [name, ...nodeIds] = spec.split("@");
+  const [body, ...mods] = spec.split("+");
+  const [name, ...nodeIds] = body.split("@");
   const c = name ? eng.findChampion(name) : null;
   if (name && !c) throw new Error(`No champion matches "${name}"`);
-  return { defender: c ? c.n : null, nodes: [...nodeIds, ...extraNodes], grants };
+  const fight = { defender: c ? c.n : null, nodes: [...nodeIds, ...extraNodes], grants };
+  for (const m of mods) {
+    if (!FIGHT_WEIGHTS[m.toLowerCase()]) throw new Error(`Unknown fight modifier "+${m}" (use +boss or +mini)`);
+    fight.weight = FIGHT_WEIGHTS[m.toLowerCase()];
+  }
+  return fight;
 }
 
 switch (cmd) {
   case "attack": {
-    const fight = fightFrom(args[0] || "", tactic("node"), tactic("grant"));
+    const fight = fightFrom(args[0] || "", [...tactic("node"), ...tactic("path-node")], tactic("grant"));
     const list = eng.rankAttackers(flags.all ? null : roster, fight, { attackerTactics: tactic("tactic") }).slice(0, Number(one("top", 10)));
     console.log(`vs ${fight.defender || "(node only)"}${fight.nodes.length ? " on " + fight.nodes.join(", ") : ""}`);
     if (fight.defender) console.log(`mcoc.gg counters: ${eng.describe(fight.defender).counteredBy.join(", ") || "none listed"}\n`);
@@ -48,10 +56,15 @@ switch (cmd) {
   }
   case "path": {
     const fights = args.map((a) => fightFrom(a));
-    const plan = eng.planPath(roster, fights, { teamSize: Number(one("team", 3)), attackerTactics: tactic("tactic"), locked: tactic("lock"), excluded: tactic("skip") });
+    const plan = eng.planPath(roster, fights, { teamSize: Number(one("team", 3)), attackerTactics: tactic("tactic"), locked: tactic("lock"), excluded: tactic("skip"), pathNodes: tactic("path-node") });
     for (const t of plan.teams) {
       console.log(`${Math.round(t.score)}  ${t.members.map((m) => m.champ.n).join(" / ")}`);
-      for (const a of t.assign) console.log(`      ${(plan.fights[a.fight].defender || "node").padEnd(30)} -> ${plan.entries[a.index].champ.n} (${Math.round(a.result.score)})`);
+      for (const a of t.assign) {
+        const f = plan.fights[a.fight];
+        const label = (f.defender || "node") + (f.weight > 1 ? (f.weight >= 2 ? " (boss)" : " (mini)") : "");
+        const gaps = a.gaps.length ? `  doesn't answer: ${a.gaps.map((g) => g.label + (g.others.length ? ` [${g.others.join(", ")} does]` : "")).join("; ")}` : "";
+        console.log(`      ${label.padEnd(30)} -> ${plan.entries[a.index].champ.n} (${Math.round(a.result.score)})${gaps}`);
+      }
     }
     break;
   }

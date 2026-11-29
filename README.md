@@ -4,7 +4,7 @@ Alliance War matchup picker for Marvel Contest of Champions, built on champion d
 
 **Live:** https://tarnan3751.github.io/aw-matchups/
 
-- **Attack:** enter the defenders and nodes on your path. You get the best team for the whole path and a ranked list of attackers for each fight.
+- **Attack:** enter the defenders and nodes on your path. You get the best team for the whole path and a ranked list of attackers for each fight. Mark fights as boss or mini-boss, add nodes that apply to every fight, and see what each pick doesn't answer.
 - **Defense:** assigns your roster to defense nodes.
 - **Lookup:** abilities, immunities, counters and who counters a champion.
 
@@ -21,7 +21,7 @@ npm test
 
 ```sh
 npm run cli -- attack "Dark Phoenix" --node regen
-npm run cli -- path "Hyperion@power-gain" "Dark Phoenix" "Medusa@evade" --team 3
+npm run cli -- path "Hyperion@power-gain" "Dark Phoenix" "Medusa@evade+boss" --team 3 --path-node stun-on-attacker
 npm run cli -- defense --count 5
 npm run cli -- lookup "Hit-Monkey"
 ```
@@ -47,7 +47,14 @@ Purify follows mcoc.gg's purify types: a stun-only purify doesn't help with Blee
 
 A node counts as one problem: countering both Evade and Miss on an Evade / Miss node is worth the same as countering one, and a node ability the defender already has isn't credited twice.
 
-The path planner caps each fight at 50 and penalizes anything under 25. It searches every team from the top candidates for each fight, skipping teams that can't beat the ones it already has, so team size 5 on a long path is still fast.
+The path planner caps each fight at 50 and penalizes anything under 25. A mini-boss fight counts 1.5 times and a boss fight twice. It searches every team from the top candidates for each fight, skipping teams that can't beat the ones it already has, so team size 5 on a long path is still fast.
+
+For each fight, the picks list what the attacker doesn't answer:
+- the defender's big defensive abilities (Evade, Unstoppable, Regeneration, ...), unless mcoc.gg lists the attacker as a counter for that defender
+- each node, answered by its mcoc.gg tag, a counter to what it grants, or an ability it calls for
+- each effect a node puts on the attacker, answered by immunity or a purify that clears it
+
+When someone else on the team does answer it, they're named, so you can see when a swap would help.
 
 Defenders score on:
 - being on mcoc.gg's war defender list
@@ -70,7 +77,7 @@ To refresh, paste `scripts/export-mcoc-gg.js` into the browser console on mcoc.g
 | `react` | effects the champion punishes |
 | `xchampion` / `xability` | defenders and abilities the champion counters |
 | `defensive` | on mcoc.gg's war defender list |
-| `tags` | `AW1`–`AW5` node counters, other `AW` tags are season tactics |
+| `tags` | `AW` tags used by a node's `counterTags` (`AW1`–`AW5` by default) are node counters; the other `AW` tags are season tactics |
 
 ## Nodes and roster
 

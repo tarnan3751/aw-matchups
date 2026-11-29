@@ -47,27 +47,30 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   }
 
   function tacticOptions(sel) {
-    const tags = Object.keys(eng.db.tags).filter((t) => t.startsWith("AW") && !NODE_TAGS.has(t));
+    // Any AW tag a node in the library uses is a node tag, not a tactic.
+    const nodeTags = new Set([...NODE_TAGS, ...lib.nodes.flatMap((n) => n.counterTags || [])]);
+    const tags = Object.keys(eng.db.tags).filter((t) => t.startsWith("AW") && !nodeTags.has(t));
     return `<option value="">None</option>` + tags.map((t) => `<option value="${t}"${t === sel ? " selected" : ""}>${esc(tacticLabel(t))}</option>`).join("");
   }
 
+  const FIGHT_WEIGHTS = [[1, "Normal"], [1.5, "Mini-boss"], [2, "Boss"]];
   const NODE_GROUPS = [["AW nodes", (n) => n.kind === "aw"], ["Node types", (n) => n.kind === "type"], ["Your nodes", (n) => n.kind === "custom"]];
 
-  function nodeOptions() {
-    const defAbilities = Object.entries(eng.db.abilities).filter(([, a]) => a.def).map(([, a]) => a.n).sort();
-    return `<option value="">+ Add node or effect</option>` +
+  function nodeOptions(withGrants = true, prompt = "+ Add node or effect") {
+    const defAbilities = withGrants ? Object.entries(eng.db.abilities).filter(([, a]) => a.def).map(([, a]) => a.n).sort() : [];
+    return `<option value="">${esc(prompt)}</option>` +
       NODE_GROUPS.map(([label, test]) => {
         const list = lib.nodes.filter(test);
         return list.length ? `<optgroup label="${label}">${list.map((n) => `<option value="node:${esc(n.id)}">${esc(n.name)}</option>`).join("")}</optgroup>` : "";
       }).join("") +
-      `<optgroup label="Defender gains">${defAbilities.map((a) => `<option value="grant:${esc(a)}">${esc(a)}</option>`).join("")}</optgroup>`;
+      (defAbilities.length ? `<optgroup label="Defender gains">${defAbilities.map((a) => `<option value="grant:${esc(a)}">${esc(a)}</option>`).join("")}</optgroup>` : "");
   }
 
   // ---------- attack ----------
   function computePlan() {
     const fights = validFights();
     plan = fights.length
-      ? eng.planPath(S.roster, fights, { teamSize: S.teamSize, attackerTactics: S.atkTactic ? [S.atkTactic] : [], locked: S.locked, excluded: S.excluded, limit: 5 })
+      ? eng.planPath(S.roster, fights, { teamSize: S.teamSize, attackerTactics: S.atkTactic ? [S.atkTactic] : [], locked: S.locked, excluded: S.excluded, pathNodes: S.pathNodes, limit: 5 })
       : { teams: [], fights: [] };
     plan.valid = fights;
     if (!plan.teams[S.teamSel]) S.teamSel = 0;
@@ -89,25 +92,30 @@ import { createEngine, NODE_TAGS } from "./engine.js";
         f.grants.map((g, k) => `<span class="chip grant" title="Defender gains ${esc(g)}">+${esc(g)}<button class="x" type="button" data-act="delGrant" data-i="${i}" data-k="${k}" aria-label="Remove effect">×</button></span>`).join("");
       const p = pickFor(i);
       const pc = p && plan.entries[p.index].champ;
-      return `<div class="fight${i === S.sel ? " sel" : ""}" data-fight="${i}">
-        <div class="fhead"><span class="node">${i + 1}</span><b>Fight ${i + 1}</b><span class="cls">${c ? dot(c) + " " + esc(eng.className(c.c)) : ""}</span><button class="x" type="button" data-act="delFight" data-i="${i}" aria-label="Remove fight ${i + 1}">×</button></div>
+      const w = Number(f.weight) || 1;
+      const gaps = p && p.gaps && p.gaps.length ? `<div class="gaps">Doesn't answer: ${p.gaps.map((g) => esc(g.label) + (g.others.length ? ` <span class="note">(${esc(g.others.join(", "))} does)</span>` : "")).join("; ")}</div>` : "";
+      return `<div class="fight${i === S.sel ? " sel" : ""}${w > 1 ? " boss" : ""}" data-fight="${i}">
+        <div class="fhead"><span class="node">${i + 1}</span><select id="fw-${i}" class="fw" data-act="fightWeight" data-i="${i}" aria-label="How much fight ${i + 1} matters">${FIGHT_WEIGHTS.map(([v, l]) => `<option value="${v}"${v === w ? " selected" : ""}>${l}</option>`).join("")}</select><span class="cls">${c ? dot(c) + " " + esc(eng.className(c.c)) : ""}</span><button class="x" type="button" data-act="delFight" data-i="${i}" aria-label="Remove fight ${i + 1}">×</button></div>
         <input id="def-${i}" list="champList" placeholder="Defender" autocomplete="off" value="${esc(f.defender)}" data-act="defender" data-i="${i}" aria-label="Defender for fight ${i + 1}"${bad ? ' aria-invalid="true" style="border-color:var(--red)"' : ""}>
         ${chips ? `<div class="chips">${chips}</div>` : ""}
         <select id="addnode-${i}" data-act="addNode" data-i="${i}" aria-label="Add a node to fight ${i + 1}">${opts}</select>
         <div class="pick">${pc ? `${dot(pc)}<b>${esc(pc.n)}</b><span class="sc">${Math.round(p.result.score)}</span>` : `<span class="note">${bad ? "Defender not found" : "Pick a defender or node"}</span>`}</div>
+        ${gaps}
       </div>`;
     }).join("") + `<button class="addfight" type="button" data-act="addFight">+ Add fight</button>`;
     $("exampleNote").hidden = !S.example;
     const lock = S.locked.map((n) => `<span class="chip mine">Always bring ${esc(n)}<button class="x" type="button" data-act="unlock" data-n="${esc(n)}" aria-label="Stop locking ${esc(n)}">×</button></span>`);
     const skip = S.excluded.map((n) => `<span class="chip">Skip ${esc(n)}<button class="x" type="button" data-act="unskip" data-n="${esc(n)}" aria-label="Stop skipping ${esc(n)}">×</button></span>`);
     $("lockChips").innerHTML = lock.concat(skip).join("");
+    $("pathNode").innerHTML = nodeOptions(false, "+ Add to every fight");
+    $("pathChips").innerHTML = S.pathNodes.map((id, k) => `<span class="chip">${esc(nodeById(id)?.name || id)}<button class="x" type="button" data-act="delPathNode" data-k="${k}" aria-label="Remove ${esc(nodeById(id)?.name || id)} from every fight">×</button></span>`).join("");
   }
 
   function renderTeams() {
     if (!plan.teams.length) { $("teams").innerHTML = `<div class="empty">Add a defender or node to a fight to get team picks.</div>`; return; }
     $("teams").innerHTML = plan.teams.map((t, ti) => `<div class="team${ti === S.teamSel ? " sel" : ""}" data-team="${ti}" tabindex="0" role="button" aria-pressed="${ti === S.teamSel}">
       <div class="tt"><div class="chips">${t.members.map((m) => `<span class="chip mine">${dot(m.champ)}${esc(m.champ.n)}</span>`).join("")}</div><span class="tot">${Math.round(t.score)}</span></div>
-      <ul class="assign">${t.assign.map((a) => { const f = plan.valid[a.fight]; return `<li><span>Fight ${f._i + 1}${f.defender ? " · " + esc(f.defender) : ""}</span><span><b>${esc(plan.entries[a.index].champ.n)}</b> ${Math.round(a.result.score)}</span></li>`; }).join("")}</ul>
+      <ul class="assign">${t.assign.map((a) => { const f = plan.valid[a.fight]; const w = Number(f.weight) || 1; return `<li><span>Fight ${f._i + 1}${w > 1 ? ` (${w >= 2 ? "boss" : "mini-boss"})` : ""}${f.defender ? " · " + esc(f.defender) : ""}${a.gaps.length ? ` <span class="gapn" title="${esc(a.gaps.map((g) => g.label).join("; "))}">${a.gaps.length} unanswered</span>` : ""}</span><span><b>${esc(plan.entries[a.index].champ.n)}</b> ${Math.round(a.result.score)}</span></li>`; }).join("")}</ul>
     </div>`).join("");
   }
 
@@ -121,10 +129,12 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   function renderFight() {
     const f = S.fights[S.sel];
     const c = f && exact(f.defender);
+    const pathOnly = f ? S.pathNodes.filter((id) => !f.nodes.includes(id)) : [];
     const nodes = f ? f.nodes.map((id) => nodeById(id)?.name || id).concat(f.grants.map((g) => "+" + g)) : [];
+    const pathNames = pathOnly.map((id) => nodeById(id)?.name || id);
     $("fightTitle").textContent = f ? `Fight ${S.sel + 1}${c ? " vs " + c.n : ""}` : "Fight";
     if (!f || (!c && !nodes.length)) { $("fightCounters").innerHTML = ""; $("ranking").innerHTML = `<li class="empty">Pick a defender for this fight.</li>`; return; }
-    let head = nodes.length ? `<p class="note">On: ${esc(nodes.join(", "))}</p>` : "";
+    let head = nodes.length || pathNames.length ? `<p class="note">On: ${esc(nodes.concat(pathNames.map((n) => n + " (every fight)")).join(", "))}</p>` : "";
     if (c) {
       const cb = eng.describe(c).counteredBy;
       head += cb.length
@@ -132,7 +142,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
         : `<p class="note">mcoc.gg lists no direct counters for ${esc(c.n)}; ranking uses abilities, immunities and nodes.</p>`;
     }
     $("fightCounters").innerHTML = head;
-    const fight = { defender: c ? c.n : null, nodes: f.nodes, grants: f.grants };
+    const fight = eng.withPathNodes({ defender: c ? c.n : null, nodes: f.nodes, grants: f.grants }, S.pathNodes);
     let list = eng.rankAttackers(S.all ? null : S.roster, fight, { attackerTactics: S.atkTactic ? [S.atkTactic] : [] });
     if (!S.all) list = list.filter((x) => !S.excluded.includes(x.champion.n));
     list = list.slice(0, 15);
@@ -140,9 +150,11 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     $("ranking").innerHTML = list.map((x) => {
       const e = rosterEntry(x.champion);
       const w = Math.max(0, x.score) / max * 100;
+      const miss = eng.unanswered(x.champion, fight);
       return `<li><div class="rline"><span class="rname">${dot(x.champion)}${esc(x.champion.n)} ${badge(e)}</span><span class="score">${Math.round(x.score)}</span>
         <div class="meter"><i style="width:${w.toFixed(1)}%"></i></div></div>
         <span class="tier">${esc(x.tier)}</span>${reasonsHtml(x.reasons)}
+        ${miss.length ? `<div class="gaps">Doesn't answer: ${esc(miss.join("; "))}</div>` : ""}
         ${e ? `<div class="acts"><button class="btn small" type="button" data-act="lock" data-n="${esc(x.champion.n)}">Always bring</button><button class="btn small" type="button" data-act="skip" data-n="${esc(x.champion.n)}">Skip</button></div>` : ""}</li>`;
     }).join("");
   }
@@ -300,6 +312,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
       if (act === "delFight") { S.fights.splice(i, 1); if (!S.fights.length) S.fights.push({ defender: "", nodes: [], grants: [] }); S.sel = Math.min(S.sel, S.fights.length - 1); S.example = false; return refresh(); }
       if (act === "delNode") { S.fights[i].nodes.splice(Number(t.dataset.k), 1); return refresh(); }
       if (act === "delGrant") { S.fights[i].grants.splice(Number(t.dataset.k), 1); return refresh(); }
+      if (act === "delPathNode") { S.pathNodes.splice(Number(t.dataset.k), 1); return refresh(); }
       if (act === "lock") { const n = t.dataset.n; S.locked = [...new Set([...S.locked, n])].slice(-S.teamSize); S.excluded = S.excluded.filter((x) => x !== n); return refresh(); }
       if (act === "skip") { const n = t.dataset.n; S.excluded = [...new Set([...S.excluded, n])]; S.locked = S.locked.filter((x) => x !== n); return refresh(); }
       if (act === "unlock") { S.locked = S.locked.filter((x) => x !== t.dataset.n); return refresh(); }
@@ -325,6 +338,8 @@ import { createEngine, NODE_TAGS } from "./engine.js";
         S.fights[i].defender = c && t.value.trim() ? c.n : t.value.trim();
         S.sel = i; S.example = false; return refresh();
       }
+      if (act === "fightWeight") { S.fights[i].weight = Number(t.value); if (S.fights[i].weight === 1) delete S.fights[i].weight; S.example = false; return refresh(); }
+      if (t.id === "pathNode" && t.value) { const id = t.value.replace(/^node:/, ""); if (!S.pathNodes.includes(id)) S.pathNodes.push(id); return refresh(); }
       if (act === "addNode" && t.value) {
         const [kind, val] = t.value.split(/:(.*)/s);
         const f = S.fights[i];
@@ -416,7 +431,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     const saved = loadState();
     S = Object.assign({
       roster: clone(data.roster.champions), customNodes: [], fights: clone(EXAMPLE), example: true, sel: 0, teamSel: 0,
-      teamSize: 3, atkTactic: "", defTactic: "", all: false, locked: [], excluded: [], slots: ["", "", "", "", ""], defExcluded: [], lookup: "Dark Phoenix",
+      teamSize: 3, atkTactic: "", defTactic: "", all: false, pathNodes: [], locked: [], excluded: [], slots: ["", "", "", "", ""], defExcluded: [], lookup: "Dark Phoenix",
     }, saved || {});
     rebuildLibrary();
     const m = data.db.meta;

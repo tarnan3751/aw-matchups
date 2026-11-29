@@ -64,6 +64,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .pick{border-top:1px solid var(--line);padding-top:8px;font-size:14px;display:flex;align-items:center;gap:6px}
 .pick b{font-family:"Inter Tight",sans-serif;font-size:16px}
 .pick .sc{margin-left:auto;font:800 18px "Inter Tight",sans-serif}
+.fhead .fw{min-height:32px;padding:3px 6px;font-size:14px;font-weight:600;max-width:120px}
+.fight.boss .node{background:var(--ink);color:var(--bg);width:34px;height:34px}
+.gaps{font-size:13px;color:var(--red);line-height:1.35}
+.gaps .note{color:var(--muted)}
+.gapn{font-size:12px;color:var(--red);white-space:nowrap}
 .addfight{flex:0 0 150px;scroll-snap-align:start;border:2px dashed var(--line);border-radius:12px;background:none;font-weight:600;color:var(--muted);min-height:180px}
 .dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
 .c1{background:var(--cosmic)}.c2{background:var(--tech)}.c3{background:var(--mutant)}.c4{background:var(--skill)}.c5{background:var(--science)}.c6{background:var(--mystic)}.c7{background:var(--superior)}
@@ -147,6 +152,8 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:13px;c
         <label class="ctrl">Team size<select id="teamSize"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
         <label class="ctrl">Attacker tactic<select id="atkTactic"></select></label>
         <label class="ctrl">Defender tactic<select id="defTactic"></select></label>
+        <label class="ctrl">Nodes on every fight<select id="pathNode"></select></label>
+        <div class="chips" id="pathChips"></div>
         <div class="chips" id="lockChips"></div>
         <button class="btn small" id="clearPath" type="button">Clear path</button>
       </div>

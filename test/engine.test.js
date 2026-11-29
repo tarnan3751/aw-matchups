@@ -117,7 +117,7 @@ function bruteBest(plan, teamSize) {
   const rec = (from, chosen) => {
     if (chosen.length === teamSize) {
       let t = 0;
-      for (let j = 0; j < plan.fights.length; j++) t += credit(Math.max(...chosen.map((i) => M[i][j])));
+      for (let j = 0; j < plan.fights.length; j++) t += credit(Math.max(...chosen.map((i) => M[i][j]))) * (Number(plan.fights[j].weight) || 1);
       best = Math.max(best, t);
       return;
     }
@@ -297,6 +297,43 @@ test("node text reader fills in answers and reports what it couldn't read", () =
   // Everything it outputs resolves when saved as a node.
   const node = eng.resolveNode({ id: "t-parsed", name: "Parsed", ...r });
   assert.equal(node._grants.length, r.grants.length);
+});
+
+test("boss and mini-boss fights weigh more, and the planner still finds the best team", () => {
+  const fights = [{ defender: "Hyperion" }, { defender: "Dark Phoenix", weight: 1.5 }, { defender: "Onslaught", nodes: ["regen"], weight: 2 }];
+  const plan = eng.planPath(roster.slice(0, 30), fights, { teamSize: 2 });
+  assert.equal(plan.teams[0].score, bruteBest(plan, 2));
+  // With one attacker, weighting a fight pulls the pick towards it.
+  const two = [{ defender: "Hyperion" }, { defender: "Onslaught" }];
+  const pickFor = (w) => eng.planPath(roster, two.map((f, j) => ({ ...f, weight: w[j] })), { teamSize: 1 }).teams[0].members[0].champ.id;
+  const best = (j) => eng.rankAttackers(roster, two[j])[0].champion.id;
+  assert.equal(pickFor([3, 0.25]), best(0));
+  assert.equal(pickFor([0.25, 3]), best(1));
+});
+
+test("path-wide nodes apply to every fight", () => {
+  const fights = [{ defender: "Hyperion" }, { defender: "Medusa", nodes: ["evade"] }];
+  const a = eng.planPath(roster, fights, { teamSize: 3, pathNodes: ["regen"] });
+  const b = eng.planPath(roster, fights.map((f) => ({ ...f, nodes: ["regen", ...(f.nodes || [])] })), { teamSize: 3 });
+  assert.equal(a.teams[0].score, b.teams[0].score);
+  assert.deepEqual(eng.withPathNodes({ nodes: ["evade"] }, ["evade", "regen"]).nodes, ["regen", "evade"]);
+});
+
+test("gaps: what the assigned attacker doesn't answer, and who on the team does", () => {
+  assert.ok(!eng.unanswered("Hit-Monkey", { nodes: ["subdue"] }).includes("Subdue node"), "tagged for Subdue");
+  const untagged = db.champions.find((c) => !c.t.includes("AW1"));
+  assert.ok(eng.unanswered(untagged.n, { nodes: ["subdue"] }).includes("Subdue node"));
+  // A listed mcoc.gg counter handles the defender's own kit.
+  assert.ok(!eng.unanswered("Agatha Harkness", { defender: "Dark Phoenix" }).some((g) => g.startsWith("Dark Phoenix's")));
+  // Purify types: Purify Stun answers a stun node, a non-stun purify doesn't.
+  assert.ok(!eng.unanswered("Kate Bishop", { nodes: ["stun-on-attacker"] }).some((g) => g.startsWith("Stun")));
+  assert.ok(eng.unanswered("Doctor Bong", { nodes: ["stun-on-attacker"] }).some((g) => g.startsWith("Stun")));
+  const plan = eng.planPath(roster, [{ defender: "Hyperion" }, { defender: "Medusa", nodes: ["evade"] }], { teamSize: 3, pathNodes: ["stun-on-attacker"] });
+  for (const t of plan.teams) for (const a of t.assign) {
+    const pick = plan.entries[a.index].champ;
+    assert.deepEqual(a.gaps.map((g) => g.label), eng.unanswered(pick, eng.withPathNodes(plan.fights[a.fight], ["stun-on-attacker"])));
+    for (const g of a.gaps) for (const o of g.others) assert.ok(t.members.some((m) => m.champ.n === o) && o !== pick.n);
+  }
 });
 
 test("describe groups abilities by buff/debuff/passive", () => {
