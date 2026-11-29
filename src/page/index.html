@@ -18,7 +18,7 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#131619);--ink:light-dark(#0e1012,#eef1f3);--muted:light-dark(#566069,#9aa4ad);--faint:light-dark(#7d868e,#78828b);
 --panel:light-dark(#dde2e6,#1d2227);--card:light-dark(#ffffff,#191d21);--line:light-dark(#c9d0d6,#30373e);--soft:light-dark(#f1f3f5,#21262b);
---red:light-dark(#e0251b,#ff4a3d);--red-soft:light-dark(#fdeceb,#3a1d1b);--bar:light-dark(#2b3137,#c9d0d6);
+--red:light-dark(#e0251b,#ff4a3d);--red-soft:light-dark(#fdeceb,#3a1d1b);--warn:light-dark(#9a5b00,#e0a548);--bar:light-dark(#2b3137,#c9d0d6);
 --shadow:0 1px 2px light-dark(rgba(14,16,18,.06),rgba(0,0,0,.4));
 --h:40px;--h-sm:32px;
 --cosmic:#1aa9bd;--tech:#2f66d0;--mutant:#e0b400;--skill:#d6302a;--science:#2f9e44;--mystic:#8a3fc4;--superior:#7a838b}
@@ -108,7 +108,7 @@ input[type=checkbox]{min-height:0;width:16px;height:16px;margin:0;accent-color:v
 .pick{background:var(--soft);border-radius:8px;padding:8px 10px;font-size:14px;display:flex;align-items:center;gap:7px;min-height:42px}
 .pick b{font-family:"Inter Tight",sans-serif;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pick .sc{margin-left:auto;font:800 18px "Inter Tight",sans-serif;flex:none}
-.gaps{font-size:12.5px;color:var(--red);line-height:1.4}
+.gaps{font-size:12.5px;color:var(--warn);line-height:1.4}
 .gaps .note{color:var(--muted);font-size:12.5px}
 .syn{color:var(--ink);font-size:12.5px}
 .syns{margin:8px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--muted);display:grid;gap:2px}
@@ -130,7 +130,10 @@ input[type=checkbox]{min-height:0;width:16px;height:16px;margin:0;accent-color:v
 .team .tt .chips{gap:5px}
 .team .tot{font:800 22px/1.1 "Inter Tight",sans-serif;white-space:nowrap;flex:none}
 .assign{margin:10px 0 0;padding:8px 0 0;list-style:none;font-size:13.5px;color:var(--muted);border-top:1px solid var(--line);display:grid;gap:3px}
-.assign li{display:flex;align-items:flex-start;gap:10px;min-height:24px;line-height:1.35;padding-block:1px}
+.assign li{line-height:1.35;padding-block:1px}
+.assign .arow{display:flex;align-items:flex-start;gap:10px;min-height:24px}
+.assign .gapline{font-size:12px;color:var(--warn);padding:0 0 2px 25px;overflow-wrap:anywhere}
+.assign .gapline .note{font-size:12px}
 .assign .al{display:flex;align-items:flex-start;gap:7px;flex:1 1 45%;min-width:0}
 .assign .fn{width:18px;height:18px;margin-top:1px;border-radius:50%;background:var(--soft);border:1px solid var(--line);color:var(--muted);display:grid;place-items:center;font:700 10.5px "Inter Tight",sans-serif;flex:none}
 .assign .fn.boss{background:var(--ink);border-color:var(--ink);color:var(--bg)}
@@ -139,7 +142,6 @@ input[type=checkbox]{min-height:0;width:16px;height:16px;margin:0;accent-color:v
 .assign .ar b{overflow-wrap:anywhere}
 .assign .ar .s{flex:none;font-variant-numeric:tabular-nums;min-width:1.4em;text-align:right}
 .assign b{color:var(--ink);font-weight:600}
-.gapn{margin-top:1px;min-width:18px;height:18px;font-size:11px;font-weight:700;color:#fff;background:var(--red);border-radius:999px;padding:0 5px;display:inline-grid;place-items:center;flex:none;cursor:help}
 .rank{list-style:none;margin:12px 0 0;padding:0}
 .rank > li{border-top:1px solid var(--line);padding:12px 0}
 .rline{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center}
@@ -257,7 +259,7 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:12.5px
       <div class="grid">
         <div>
           <h2>Best teams</h2>
-          <p class="lede">The team that covers the most fights on this path. Select a team to show its picks on the path. A red number counts the problems in that fight its pick doesn't answer.</p>
+          <p class="lede">The team that covers the most fights on this path. Select a team to show its picks on the path. Notes under a fight list what its pick has no answer for.</p>
           <div id="teams"></div>
         </div>
         <div>

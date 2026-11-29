@@ -117,8 +117,9 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     $("teams").innerHTML = plan.teams.map((t, ti) => `<div class="team${ti === S.teamSel ? " sel" : ""}" data-team="${ti}" tabindex="0" role="button" aria-pressed="${ti === S.teamSel}">
       <div class="tt"><div class="chips">${t.members.map((m) => `<span class="chip mine">${dot(m.champ)}${esc(m.champ.n)}</span>`).join("")}</div><span class="tot">${Math.round(t.score)}</span></div>
       ${teamSynergies(t)}
-      <ul class="assign">${t.assign.map((a) => { const f = plan.valid[a.fight]; const w = Number(f.weight) || 1; const gapTitle = a.gaps.length ? `${a.gaps.length} unanswered: ${a.gaps.map((g) => g.label).join("; ")}` : "";
-        return `<li><span class="al"><span class="fn${w > 1 ? " boss" : ""}" title="Fight ${f._i + 1}${w > 1 ? (w >= 2 ? ", boss" : ", mini-boss") : ""}">${f._i + 1}</span><span class="lbl">${f.defender ? esc(f.defender) : "Node fight"}</span>${a.gaps.length ? `<span class="gapn" title="${esc(gapTitle)}" aria-label="${esc(gapTitle)}">${a.gaps.length}</span>` : ""}</span><span class="ar"><b>${esc(plan.entries[a.index].champ.n)}</b><span class="s">${Math.round(a.result.score)}</span></span></li>`; }).join("")}</ul>
+      <ul class="assign">${t.assign.map((a) => { const f = plan.valid[a.fight]; const w = Number(f.weight) || 1; // What this fight's pick doesn't answer, spelled out under the row (and who on the team does).
+        const gapLines = a.gaps.map((g) => `<div class="gapline">↳ No answer to ${esc(g.label)}${g.others.length ? ` <span class="note">· ${esc(g.others.join(", "))} ${g.others.length === 1 ? "has" : "have"} one</span>` : ""}</div>`).join("");
+        return `<li><div class="arow"><span class="al"><span class="fn${w > 1 ? " boss" : ""}" title="Fight ${f._i + 1}${w > 1 ? (w >= 2 ? ", boss" : ", mini-boss") : ""}">${f._i + 1}</span><span class="lbl">${f.defender ? esc(f.defender) : "Node fight"}</span></span><span class="ar"><b>${esc(plan.entries[a.index].champ.n)}</b><span class="s">${Math.round(a.result.score)}</span></span></div>${gapLines}</li>`; }).join("")}</ul>
     </div>`).join("");
   }
 
