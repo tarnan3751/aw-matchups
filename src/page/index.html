@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AW Matchups</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday game companion, used mid-war on a phone; dense but calm
+   IDEA the Alliance War map: a path of numbered nodes you fight through, boss at the end
+   PICTURE the path itself, a steel band with a red route linking fight cards, each showing its pick
+   COLOUR white / charcoal ground, steel panel band, black ink, alarm red for the enemy side; MCOC class colours as dots
+   TYPE Inter Tight 800 for titles and scores, Inter for text
+   LAYOUT title + tabs, path band full width, then teams beside the selected fight's ranking; stacks under 760px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16191c);--ink:light-dark(#0e1012,#eef1f3);--muted:light-dark(#4f5860,#9ba5ae);--panel:light-dark(#d5dbe0,#23282d);--card:light-dark(#ffffff,#1b1f23);--line:light-dark(#bfc7ce,#353c43);--soft:light-dark(#eef1f3,#202529);--red:light-dark(#e8251a,#ff4a3d);--bar:light-dark(#0e1012,#d5dbe0);
+--cosmic:#1aa9bd;--tech:#2f66d0;--mutant:#e0b400;--skill:#d6302a;--science:#2f9e44;--mystic:#8a3fc4;--superior:#7a838b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.4vw,44px);font-weight:800}
+h2{font-size:22px;font-weight:800}
+h3{font-size:17px;font-weight:600}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+header{padding-block:22px 0}
+.top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:10px 24px}
+.meta{color:var(--muted);font-size:14px;margin:6px 0 0}
+nav{display:flex;gap:4px;overflow-x:auto;margin-top:18px;border-bottom:1px solid var(--line)}
+nav a{flex:none;text-decoration:none;padding:10px 14px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-1px}
+nav a[aria-current=page]{color:var(--ink);border-color:var(--red)}
+.band{background:var(--panel);padding-block:20px 22px}
+.view{display:none}.view.on{display:block}
+.sec{padding-block:22px 40px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.ctrl{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--muted)}
+.ctrl select,.ctrl input{min-height:44px}
+input,select,textarea{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 11px;color:var(--ink)}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-weight:600}
+.btn:hover{border-color:var(--ink)}
+.btn.primary{background:var(--red);border-color:var(--red);color:#fff}
+.btn.small{min-height:34px;padding:0 10px;font-size:14px}
+.x{border:0;background:none;padding:0 2px;font-size:16px;line-height:1;color:var(--muted)}
+.x:hover{color:var(--red)}
+/* path */
+.path{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 2px 10px;position:relative}
+.fight{flex:0 0 min(270px,82vw);scroll-snap-align:start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:9px;position:relative;cursor:pointer}
+.fight.sel{border-color:var(--red);box-shadow:0 0 0 1px var(--red)}
+.fight:not(:last-child)::after{content:"";position:absolute;top:30px;right:-15px;width:16px;height:4px;background:var(--red)}
+.fhead{display:flex;align-items:center;gap:8px}
+.node{width:30px;height:30px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;font:800 14px "Inter Tight",sans-serif;flex:none}
+.fhead .cls{font-size:13px;color:var(--muted);margin-left:auto}
+.fight input{width:100%;min-height:44px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:3px 8px 3px 10px;font-size:13px;background:var(--soft);white-space:nowrap}
+.chip.grant{border-style:dashed}
+.chip.mine{border-color:var(--ink);font-weight:600}
+.pick{border-top:1px solid var(--line);padding-top:8px;font-size:14px;display:flex;align-items:center;gap:6px}
+.pick b{font-family:"Inter Tight",sans-serif;font-size:16px}
+.pick .sc{margin-left:auto;font:800 18px "Inter Tight",sans-serif}
+.addfight{flex:0 0 150px;scroll-snap-align:start;border:2px dashed var(--line);border-radius:12px;background:none;font-weight:600;color:var(--muted);min-height:180px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.c1{background:var(--cosmic)}.c2{background:var(--tech)}.c3{background:var(--mutant)}.c4{background:var(--skill)}.c5{background:var(--science)}.c6{background:var(--mystic)}.c7{background:var(--superior)}
+.settings{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:14px}
+.note{font-size:13px;color:var(--muted)}
+/* results */
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:start}
+.team{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px;cursor:pointer;background:var(--card)}
+.team.sel{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.team .tt{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.team .tot{font:800 22px "Inter Tight",sans-serif;white-space:nowrap}
+.assign{margin:8px 0 0;padding:0;list-style:none;font-size:14px;color:var(--muted)}
+.assign li{display:flex;gap:6px;justify-content:space-between}
+.assign b{color:var(--ink);font-weight:600}
+.rank{list-style:none;margin:10px 0 0;padding:0}
+.rank li{border-bottom:1px solid var(--line);padding:10px 0}
+.rline{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}
+.rname{display:flex;align-items:center;gap:7px;font-weight:600}
+.badge{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:0 5px;color:var(--muted);font-weight:500;white-space:nowrap}
+.score{font:800 20px "Inter Tight",sans-serif;text-align:right;white-space:nowrap}
+.meter{grid-column:1/-1;height:6px;background:var(--soft);border-radius:3px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--bar)}
+.meter i.neg{background:var(--red)}
+.why{margin:6px 0 0;padding:0;list-style:none;font-size:14px;color:var(--muted)}
+.why li{border:0;padding:1px 0}
+.why .p{color:var(--ink);font-weight:600;display:inline-block;min-width:3.2em}
+.why .m{color:var(--red);font-weight:600;display:inline-block;min-width:3.2em}
+.acts{display:flex;gap:6px;margin-top:6px}
+.tier{font-size:13px;color:var(--muted);white-space:nowrap}
+.empty{border:1px dashed var(--line);border-radius:12px;padding:18px;color:var(--muted)}
+.counterlist{margin-top:8px}
+/* defense */
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.slot{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.slot select{min-height:44px;width:100%}
+.slot .who{display:flex;align-items:center;gap:8px;font:800 18px "Inter Tight",sans-serif}
+/* lookup / roster / nodes */
+.card{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--card)}
+.kv{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr);gap:8px 16px;margin-top:12px;font-size:15px}
+.kv dt{color:var(--muted)}.kv dd{margin:0}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px}
+.rlist{list-style:none;margin:8px 0 0;padding:0;columns:2 300px;column-gap:24px}
+.rlist li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);break-inside:avoid}
+.rlist li span.n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rlist select{min-height:34px;padding:4px 6px;font-size:14px}
+textarea{width:100%;min-height:140px;font:13px/1.4 ui-monospace,Menlo,monospace}
+.nodecard{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--card)}
+.nodecard p{margin:4px 0;font-size:14px;color:var(--muted)}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.form label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--muted)}
+.form input,.form select{min-height:44px}
+.form textarea{min-height:64px;font:15px/1.4 Inter,sans-serif}
+.msg{font-size:14px;color:var(--red);min-height:1.4em}
+footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:13px;color:var(--muted)}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}.kv{grid-template-columns:minmax(0,1fr)}.kv dt{margin-top:6px}}
+@media(prefers-reduced-motion:no-preference){.meter i{transition:width .35s ease}}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <div class="top">
+    <div>
+      <h1>AW Matchups</h1>
+      <p class="meta" id="meta">Loading champion data…</p>
+    </div>
+  </div>
+  <nav aria-label="Sections">
+    <a href="#attack" data-tab="attack">Attack path</a>
+    <a href="#defense" data-tab="defense">Defense</a>
+    <a href="#lookup" data-tab="lookup">Lookup</a>
+    <a href="#roster" data-tab="roster">Roster</a>
+    <a href="#nodes" data-tab="nodes">Nodes</a>
+  </nav>
+</header>
+
+<main>
+  <section class="view" id="v-attack">
+    <div class="band"><div class="wrap">
+      <div class="path" id="path"></div>
+      <div class="settings">
+        <label class="ctrl">Team size<select id="teamSize"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+        <label class="ctrl">Attacker tactic<select id="atkTactic"></select></label>
+        <label class="ctrl">Defender tactic<select id="defTactic"></select></label>
+        <div class="chips" id="lockChips"></div>
+        <button class="btn small" id="clearPath" type="button">Clear path</button>
+      </div>
+      <p class="note" id="exampleNote" hidden>Example path loaded. Replace it with the defenders and nodes on your assigned path.</p>
+    </div></div>
+    <div class="wrap sec">
+      <div class="grid">
+        <div>
+          <h2>Best teams</h2>
+          <p class="note">The team that covers the most fights on this path. Click a team to show its picks on the map.</p>
+          <div id="teams"></div>
+        </div>
+        <div>
+          <div class="row" style="justify-content:space-between">
+            <h2 id="fightTitle">Fight</h2>
+            <label class="ctrl" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="allChamps"> All champions</label>
+          </div>
+          <div id="fightCounters" class="counterlist"></div>
+          <ol class="rank" id="ranking"></ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="v-defense">
+    <div class="band"><div class="wrap">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h2>Your defense placements</h2>
+        <div class="row">
+          <button class="btn small" type="button" id="slotMinus" aria-label="Remove a node">−</button>
+          <span id="slotCount" class="note"></span>
+          <button class="btn small" type="button" id="slotPlus" aria-label="Add a node">+</button>
+        </div>
+      </div>
+      <div class="slots" id="slots"></div>
+      <div class="settings"><label class="ctrl">Defender tactic<select id="defTactic2"></select></label><div class="chips" id="skipChips"></div></div>
+    </div></div>
+    <div class="wrap sec">
+      <h2>Defender ranking</h2>
+      <p class="note">Your roster scored as defenders: mcoc.gg's war defender list, how few counters they have, their defensive kit, what they punish, and the tactic.</p>
+      <ol class="rank" id="defRanking"></ol>
+    </div>
+  </section>
+
+  <section class="view" id="v-lookup">
+    <div class="wrap sec">
+      <div class="row">
+        <label class="ctrl" style="flex:1 1 280px">Champion<input id="lookupInput" list="champList" placeholder="Search any champion" autocomplete="off"></label>
+        <button class="btn" type="button" id="lookupToPath">Add to path as defender</button>
+      </div>
+      <div id="lookupOut" style="margin-top:18px"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-roster">
+    <div class="wrap sec">
+      <div class="row" style="justify-content:space-between"><h2 id="rosterTitle">Roster</h2><button class="btn small" type="button" id="rosterReset">Reset to saved roster</button></div>
+      <div class="row" style="margin-top:12px">
+        <label class="ctrl" style="flex:1 1 240px">Add champion<input id="addName" list="champList" autocomplete="off" placeholder="Name"></label>
+        <label class="ctrl">Rank<select id="addRank"><option>5</option><option selected>4</option><option>3</option></select></label>
+        <label class="ctrl">Ascension<select id="addAsc"><option value="0">None</option><option value="1">A1</option><option value="2">A2</option></select></label>
+        <button class="btn primary" type="button" id="addBtn" style="align-self:end">Add</button>
+      </div>
+      <p class="msg" id="addMsg"></p>
+      <div id="rosterList"></div>
+      <details style="margin-top:22px"><summary>Copy or paste roster JSON</summary>
+        <textarea id="rosterJson" aria-label="Roster JSON"></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn small" type="button" id="rosterCopy">Copy</button><button class="btn small" type="button" id="rosterImport">Import pasted JSON</button><span class="msg" id="rosterMsg"></span></div>
+      </details>
+    </div>
+  </section>
+
+  <section class="view" id="v-nodes">
+    <div class="wrap sec">
+      <h2>Node library</h2>
+      <p class="note">AW nodes use mcoc.gg's node tags. Node types are generic effects. Add this season's nodes with their real effects for sharper picks.</p>
+      <div class="cols" id="nodeList" style="margin-top:14px"></div>
+      <h2 style="margin-top:30px" id="nodeFormTitle">Add a node</h2>
+      <form class="form" id="nodeForm" style="margin-top:12px">
+        <label>Name<input id="nf-name" required></label>
+        <label>Handled by mcoc.gg tag<select id="nf-tag"><option value="">None</option></select></label>
+        <label style="grid-column:1/-1">What it does<input id="nf-desc"></label>
+        <label>Defender gains<textarea id="nf-grants" placeholder="Unstoppable, Evade"></textarea></label>
+        <label>Inflicts on attacker<textarea id="nf-inflicts" placeholder="Bleed, Stun"></textarea></label>
+        <label>Attacker abilities that help<textarea id="nf-wants" placeholder="Nullify, Heal Block"></textarea></label>
+        <label>Attacker abilities it punishes<textarea id="nf-punishes" placeholder="Evade"></textarea></label>
+        <label>Defender abilities it boosts<textarea id="nf-likes" placeholder="Regeneration"></textarea></label>
+        <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><button class="btn primary" type="submit">Save node</button><button class="btn" type="button" id="nf-cancel">Clear</button></div>
+      </form>
+      <p class="msg" id="nodeMsg"></p>
+      <details style="margin-top:18px"><summary>Copy node library JSON</summary>
+        <textarea id="nodesJson" aria-label="Node library JSON" readonly></textarea>
+        <button class="btn small" type="button" id="nodesCopy" style="margin-top:8px">Copy</button>
+      </details>
+    </div>
+  </section>
+</main>
+<datalist id="champList"></datalist>
+<datalist id="abilityList"></datalist>
+<footer class="wrap">Champion data from <a href="https://mcoc.gg">mcoc.gg</a>, a community site not affiliated with Kabam or Marvel. Scores are a guide; trust your own fights.</footer>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

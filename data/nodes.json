@@ -1,0 +1,26 @@
+{
+  "note": "Node library. Ability names must match mcoc.gg ability names (see the Lookup tab or data/champions.json). Fields: counterTags = mcoc.gg tag ids whose champs handle the node; grants = abilities the node gives the defender; inflicts = effects the node puts on the attacker; wants = attacker abilities that help; punishes = attacker abilities that hurt you here; defenderLikes = defender abilities that make the node nastier.",
+  "nodes": [
+    { "id": "subdue", "name": "Subdue", "kind": "aw", "counterTags": ["AW1"], "desc": "mcoc.gg tags champions that handle this node. Paste the node text in to add effects." },
+    { "id": "armor-burn", "name": "Armor Burn", "kind": "aw", "counterTags": ["AW2"], "desc": "mcoc.gg tags champions that handle this node." },
+    { "id": "decay", "name": "Decay", "kind": "aw", "counterTags": ["AW3"], "desc": "mcoc.gg tags champions that handle this node." },
+    { "id": "sugar-pill", "name": "Sugar Pill", "kind": "aw", "counterTags": ["AW4"], "desc": "mcoc.gg tags champions that handle this node." },
+    { "id": "crush-2", "name": "Crush 2.0", "kind": "aw", "counterTags": ["AW5"], "desc": "mcoc.gg tags champions that handle this node." },
+
+    { "id": "buffed", "name": "Buffed defender", "kind": "type", "desc": "Defender stacks buffs (Fury, Prowess and similar).", "grants": ["Fury", "Prowess"], "wants": ["Nullify", "Stagger", "Fateseal", "Neutralize"], "defenderLikes": ["Fury", "Prowess", "Armor Up"] },
+    { "id": "regen", "name": "Regeneration", "kind": "type", "desc": "Defender heals during the fight.", "grants": ["Regeneration"], "wants": ["Heal Block", "Petrify"], "defenderLikes": ["Regeneration"] },
+    { "id": "armor-up", "name": "Armor Up", "kind": "type", "desc": "Defender gains Armor Up.", "grants": ["Armor Up"], "wants": ["Armor Break", "Armor Shattered"], "defenderLikes": ["Armor Up"] },
+    { "id": "power-gain", "name": "Power Gain", "kind": "type", "desc": "Defender builds power fast and fires specials.", "grants": ["Power Gain", "Energize"], "wants": ["Power Drain", "Power Burn", "Power Lock", "Power Steal", "Power Sting"], "defenderLikes": ["Power Gain", "Energize"] },
+    { "id": "evade", "name": "Evade / Miss", "kind": "type", "desc": "Defender avoids hits.", "grants": ["Evade", "Miss"], "wants": ["True Accuracy", "True Strike", "True Sense"], "defenderLikes": ["Evade", "Miss", "Dodge"] },
+    { "id": "phase", "name": "Phase / Invisible", "kind": "type", "desc": "Defender phases through or turns invisible.", "grants": ["Phase", "Invisible"], "wants": ["True Accuracy", "True Strike", "True Sense"], "defenderLikes": ["Phase", "Invisible"] },
+    { "id": "auto-block", "name": "Auto-Block", "kind": "type", "desc": "Defender blocks automatically.", "grants": ["Auto-Block"], "wants": ["True Strike", "Unblockable"], "defenderLikes": ["Auto-Block", "Perfect Block"] },
+    { "id": "unstoppable", "name": "Unstoppable", "kind": "type", "desc": "Defender charges through hits.", "grants": ["Unstoppable"], "defenderLikes": ["Unstoppable"] },
+    { "id": "unblockable", "name": "Unblockable defender", "kind": "type", "desc": "Defender's attacks cannot be blocked.", "grants": ["Unblockable"], "defenderLikes": ["Unblockable"] },
+    { "id": "indestructible", "name": "Indestructible / Immortal", "kind": "type", "desc": "Defender cannot be damaged or killed for a time.", "grants": ["Indestructible", "Immortality", "Death Immunity"], "defenderLikes": ["Indestructible", "Immortality", "Death Immunity"] },
+    { "id": "true-accuracy", "name": "True Accuracy defender", "kind": "type", "desc": "Your evades and misses won't work.", "grants": ["True Accuracy"], "punishes": ["Evade", "Miss", "Dodge", "Phase"] },
+    { "id": "dot-on-attacker", "name": "Damage over time on attacker", "kind": "type", "desc": "Node bleeds, poisons or burns the attacker.", "inflicts": ["Bleed", "Poison", "Incinerate"], "wants": ["Purify", "Cleanse"] },
+    { "id": "stun-on-attacker", "name": "Stuns on attacker", "kind": "type", "desc": "Node stuns the attacker.", "inflicts": ["Stun"], "wants": ["Purify", "Cleanse"] },
+    { "id": "power-control-on-attacker", "name": "Power control on attacker", "kind": "type", "desc": "Node drains, burns or locks your power.", "inflicts": ["Power Drain", "Power Burn", "Power Lock"] },
+    { "id": "thorns", "name": "Thorns", "kind": "type", "desc": "Contact attacks hurt you.", "grants": ["Thorns"], "defenderLikes": ["Thorns", "Damage Reflect"] }
+  ]
+}

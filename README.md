@@ -1,0 +1,81 @@
+# aw-matchups
+
+Alliance War matchup picker for Marvel Contest of Champions, built on champion data from [mcoc.gg](https://mcoc.gg).
+
+- **Attack:** enter the defenders and nodes on your path. You get the best team for the whole path and a ranked list of attackers for each fight.
+- **Defense:** assigns your roster to defense nodes.
+- **Lookup:** abilities, immunities, counters and who counters a champion.
+
+No dependencies. Requires Node 20+.
+
+```sh
+npm run build    # data/champions.json -> web/ and dist/aw-matchups.html
+npm test
+```
+
+`dist/aw-matchups.html` is a single file that works offline. `web/` is the same page with its data split out, for static hosting.
+
+## CLI
+
+```sh
+npm run cli -- attack "Dark Phoenix" --node regen
+npm run cli -- path "Hyperion@power-gain" "Dark Phoenix" "Medusa@evade" --team 3
+npm run cli -- defense --count 5
+npm run cli -- lookup "Hit-Monkey"
+```
+
+## Scoring
+
+Weights are in `WEIGHTS` in `src/engine.js`.
+
+| Signal | Points |
+|---|---|
+| Listed counter on mcoc.gg | +30 |
+| Counters a defender or node ability (Evade, Unstoppable, Auto-Block, ...) | +8 / +12 |
+| Immune to what the defender or node inflicts | up to +14 |
+| Defender immune to your damage effects | up to −10 |
+| Defender punishes an effect you use | −6 each |
+| Tagged for the node on mcoc.gg | +14 |
+| Has an ability the node calls for | +6 each |
+| Class advantage | ±5 |
+| Attacker tactic | +8 |
+| R5 / ascension | +6 / +2 per level |
+
+The path planner caps each fight at 50 and penalizes anything under 25.
+
+Defenders score on:
+- being on mcoc.gg's war defender list
+- how few counters are listed for them
+- defensive kit
+- what they punish and are immune to
+- tactic
+- node fit
+
+## Data
+
+To refresh, paste `scripts/export-mcoc-gg.js` into the browser console on mcoc.gg, move the download into `raw/`, then run `npm run build:data && npm run build:page`.
+
+| mcoc.gg field | Meaning |
+|---|---|
+| `ability_type` | `[1 buff/debuff, 2 passive, 0 other]`, `[1 self, 2 opponent]` |
+| `immune` | `I1` = Bleed, etc.; suffix `C` conditional, `P` potency, `D` duration |
+| `react` | effects the champion punishes |
+| `xchampion` / `xability` | defenders and abilities the champion counters |
+| `defensive` | on mcoc.gg's war defender list |
+| `tags` | `AW1`–`AW5` node counters, other `AW` tags are season tactics |
+
+## Nodes and roster
+
+`data/nodes.json` defines nodes by mcoc.gg ability name. Fields:
+- `grants`: abilities the defender gains
+- `inflicts`: effects put on the attacker
+- `wants`: attacker abilities that help
+- `punishes`: attacker abilities that get shut down
+- `defenderLikes`: defender abilities the node boosts
+- `counterTags`: mcoc.gg tag ids
+
+Nodes can also be added in the page's Nodes tab.
+
+`data/roster.json` lists champions with `rank` and `asc`.
+
+Champion data belongs to mcoc.gg.

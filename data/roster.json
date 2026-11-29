@@ -1,0 +1,618 @@
+{
+ "updated": "2026-11-29",
+ "note": "7-star R4/R5 roster. Edit freely; the page keeps its own copy in browser storage.",
+ "champions": [
+  {
+   "name": "High Evolutionary",
+   "stars": 7,
+   "rank": 5,
+   "asc": 2
+  },
+  {
+   "name": "Baron Zemo",
+   "stars": 7,
+   "rank": 5,
+   "asc": 2
+  },
+  {
+   "name": "Attuma",
+   "stars": 7,
+   "rank": 5,
+   "asc": 2
+  },
+  {
+   "name": "Medusa",
+   "stars": 7,
+   "rank": 5,
+   "asc": 2
+  },
+  {
+   "name": "Black Panther (Civil War)",
+   "stars": 7,
+   "rank": 5,
+   "asc": 2
+  },
+  {
+   "name": "Maestro",
+   "stars": 7,
+   "rank": 5,
+   "asc": 2
+  },
+  {
+   "name": "Domino",
+   "stars": 7,
+   "rank": 5,
+   "asc": 2
+  },
+  {
+   "name": "Rhino",
+   "stars": 7,
+   "rank": 5,
+   "asc": 2
+  },
+  {
+   "name": "Spider-Man (Pavitr Prabhakar)",
+   "stars": 7,
+   "rank": 5,
+   "asc": 1
+  },
+  {
+   "name": "Spider-Ham",
+   "stars": 7,
+   "rank": 5,
+   "asc": 1
+  },
+  {
+   "name": "Madelyne Pryor",
+   "stars": 7,
+   "rank": 5,
+   "asc": 1
+  },
+  {
+   "name": "Ruby Thursday",
+   "stars": 7,
+   "rank": 5,
+   "asc": 1
+  },
+  {
+   "name": "Doctor Bong",
+   "stars": 7,
+   "rank": 5,
+   "asc": 1
+  },
+  {
+   "name": "Carina",
+   "stars": 7,
+   "rank": 5,
+   "asc": 1
+  },
+  {
+   "name": "Doctor Strange",
+   "stars": 7,
+   "rank": 5,
+   "asc": 1
+  },
+  {
+   "name": "Doctor Doom",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Dark Phoenix",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Photon",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Onslaught",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Jean Grey",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Spider-Man (Stark Enhanced)",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Thanos (Deathless)",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Count Nefaria",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Bastion",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Ghost",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Solvarch",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Archangel",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Mister Sinister",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Kindred",
+   "stars": 7,
+   "rank": 5,
+   "asc": 2
+  },
+  {
+   "name": "Nick Fury",
+   "stars": 7,
+   "rank": 5,
+   "asc": 0
+  },
+  {
+   "name": "Mister Negative",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Lizard",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Sandman",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Spot",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Red Guardian",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Silk",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Spider-Woman",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Human Torch",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Hulk",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "She-Hulk (Deathless)",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Scorpion",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "She-Hulk",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Hit-Monkey",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Jabari Panther",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Blade",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Spider-Man (Stealth Suit)",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Yelena Belova",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Okoye",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Falcon",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Valkyrie",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Kingpin",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Black Tarantula",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Crossbones",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Lumatrix",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Storm (Pyramid X)",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Dust",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Bishop",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Gentle",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Iceman",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Colossus",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Beast",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Kitty Pryde",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Captain Britain",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Dazzler",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Deadpool (X-Force)",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Storm",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Sersi",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Hyperion",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Adam Warlock",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Knull",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Karolina Dean",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Phyla-Vell",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Hulkling",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "The Serpent",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Vox",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Heimdall",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Scream",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Venom",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Iron Man (Infamous)",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Peni Parker",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Omega Sentinel",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Arcade",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Warlock",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Jack O'Lantern",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Yondu",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Guardian",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Prowler",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Ant-Man (Future)",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Arnim Zola",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Sentinel",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Enchantress",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Spiral",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Magik",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "America Chavez",
+   "stars": 7,
+   "rank": 4,
+   "asc": 1
+  },
+  {
+   "name": "Mojo",
+   "stars": 7,
+   "rank": 4,
+   "asc": 2
+  },
+  {
+   "name": "Shathra",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Agatha Harkness",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Tigra",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Kushala",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Ghost Rider",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Nico Minoru",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  },
+  {
+   "name": "Juggernaut",
+   "stars": 7,
+   "rank": 4,
+   "asc": 0
+  }
+ ]
+}

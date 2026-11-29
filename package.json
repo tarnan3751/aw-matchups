@@ -1,0 +1,17 @@
+{
+  "name": "aw-matchups",
+  "version": "0.1.0",
+  "description": "Alliance War matchup picker for Marvel Contest of Champions, built on mcoc.gg champion data",
+  "type": "module",
+  "scripts": {
+    "build:data": "node scripts/build-data.mjs",
+    "build:page": "node scripts/build-page.mjs",
+    "build": "npm run build:data && npm run build:page",
+    "test": "node --test",
+    "cli": "node scripts/cli.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "private": true
+}

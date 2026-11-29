@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+// Turns a raw mcoc.gg export (see scripts/export-mcoc-gg.js) into the compact
+// tag database the engine and the page use: data/champions.json.
+//
+// Usage: node scripts/build-data.mjs [raw/mcoc-gg-data-YYYY-MM-DD.json]
+// With no argument it picks the newest file in raw/.
+
+import { readFileSync, writeFileSync, readdirSync, mkdirSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+function newestRaw() {
+  const dir = join(root, "raw");
+  const files = readdirSync(dir).filter((f) => /^mcoc-gg-data-.*\.json$/.test(f)).sort();
+  if (!files.length) throw new Error("No raw/mcoc-gg-data-*.json found. Export one first (scripts/export-mcoc-gg.js).");
+  return join(dir, files[files.length - 1]);
+}
+
+const rawPath = process.argv[2] || newestRaw();
+const raw = JSON.parse(readFileSync(rawPath, "utf8"));
+
+// ---------- lookups ----------
+const classes = Object.fromEntries(raw.data_class.map((c) => [c.id, c.name]));
+
+const abilities = {};
+for (const a of raw.data_ability) {
+  abilities[a.id] = { n: a.name, k: a.class, g: a.glossary || "" };
+  if (a.defensive) abilities[a.id].def = 1; // mcoc.gg lists counters for these
+}
+
+// Immunities: base id (I1) plus qualifier suffix: '' full, C conditional,
+// P potency/resistance, D duration, R purify-style, M special variant.
+const immunities = {};
+for (const i of raw.data_immune) {
+  const m = /^([A-Z]\d+)([A-Z]*)$/.exec(i.id);
+  immunities[i.id] = { n: i.name, k: i.class, base: m ? m[1] : i.id, q: m ? m[2] : "", note: i.NOTE || "" };
+}
+
+const tags = Object.fromEntries(raw.data_tags.map((t) => [t.id, t.tag]));
+
+// Ability -> immunity base id. Matched by name, with explicit fixes for
+// instants/variants whose names differ from the immunity entry.
+const immByName = {};
+for (const [id, im] of Object.entries(immunities)) if (im.q === "") immByName[im.n.toLowerCase()] = id;
+const abilityImmunityFix = {
+  "instant bleed": "I1", "critical bleed": "I1",
+  "instant poison": "I2",
+  "instant incinerate": "I8",
+  "instant shock": "I7", "critical shock": "I7", "static shock": "I7",
+  "instant coldsnap": "I5",
+  "instant degeneration": "I19",
+  "instant rupture": "I4",
+  "disintegration": "I60", "instant disintegration": "I60",
+  "energy damage effect": "I46",
+  "fateseal": "I11",
+  "reverse controls": "I17",
+  "stun (mid-combo)": "I3", "eviscerating stun": "I3",
+  "special 1 lock": "I26", "special 2 lock": "I26",
+  "reduce aa": "I28", "reduce defensive aa": "I28",
+};
+for (const [id, a] of Object.entries(abilities)) {
+  const key = a.n.toLowerCase();
+  const imm = abilityImmunityFix[key] || immByName[key];
+  if (imm) a.imm = imm;
+}
+
+// ---------- champions ----------
+const toISO = (d) => {
+  const [m, day, y] = String(d || "").split("/").map(Number);
+  return y ? `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}` : "";
+};
+
+const champions = raw.data_champions.map((c) => {
+  const rec = {
+    id: c.id,
+    n: c.name,
+    c: c.class,
+    t: c.tags || [],
+    a: (c.ability || []).map((id, i) => {
+      const [type, target] = (c.ability_type && c.ability_type[i]) || [0, 0];
+      return [id, Number(type) || 0, Number(target) || 0];
+    }),
+    im: c.immune || [],
+  };
+  if (c.alias) rec.al = c.alias;
+  if (c.react && c.react.length) rec.re = c.react;
+  if (c.xchampion && c.xchampion.length) rec.xc = c.xchampion;
+  if (c.xability && c.xability.length) rec.xa = c.xability;
+  if (c.defensive) rec.df = 1;
+  if (c.ascend) rec.asc = 1;
+  rec.d = toISO(c.date);
+  return rec;
+});
+
+// Reverse index: who mcoc.gg lists as counters for each defender.
+const counteredBy = {};
+for (const c of champions) for (const target of c.xc || []) (counteredBy[target] ||= []).push(c.id);
+for (const c of champions) if (counteredBy[c.id]) c.cb = counteredBy[c.id];
+
+const out = {
+  meta: {
+    source: raw.source || "https://mcoc.gg",
+    siteVersion: raw.site_version,
+    exportedAt: raw.exported_at,
+    builtAt: new Date().toISOString(),
+    champions: champions.length,
+    newest: champions.reduce((a, b) => (a.d > b.d ? a : b)).n,
+  },
+  classes,
+  abilities,
+  immunities,
+  tags,
+  champions,
+};
+
+mkdirSync(join(root, "data"), { recursive: true });
+const dest = join(root, "data", "champions.json");
+writeFileSync(dest, JSON.stringify(out));
+console.log(`Wrote ${dest}: ${champions.length} champions, ${(JSON.stringify(out).length / 1024).toFixed(0)} KB (newest: ${out.meta.newest})`);
