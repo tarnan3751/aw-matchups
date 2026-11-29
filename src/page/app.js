@@ -206,6 +206,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
       <div class="row"><h2>${dot(c)} ${esc(c.n)}</h2>${badge(e)}${c.df ? `<span class="badge">War defender</span>` : ""}</div>
       <dl class="kv">
         <dt>Class</dt><dd>${esc(d.className)}${c.d ? ` · released ${esc(c.d)}` : ""}</dd>
+        <dt>Basic hits</dt><dd>${d.hits ? esc(hitsText(d.hits)) : `<span class="note">Unknown</span>`}</dd>
         <dt>Style</dt><dd>${list(d.style)}</dd>
         <dt>AW tags</dt><dd>${list(d.awTags.map((t) => t.replace(/^AW: /, "#")))}</dd>
         <dt>Buffs</dt><dd>${list(ab.buffs)}</dd>
@@ -215,6 +216,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
         <dt>Other abilities</dt><dd>${list(ab.other)}</dd>
         <dt>Immune to</dt><dd>${list(d.immunities.full)}</dd>
         <dt>Partly resists</dt><dd>${list(d.immunities.partial)}</dd>
+        <dt>Purifies</dt><dd>${list(d.immunities.purify)}</dd>
         <dt>Punishes</dt><dd>${list(d.reacts)}</dd>
         <dt>Counters defenders</dt><dd>${champList(d.counters)}</dd>
         <dt>Counters abilities</dt><dd>${list(d.countersAbilities)}</dd>
@@ -241,6 +243,10 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   const NODE_FIELDS = [["nf-grants", "grants"], ["nf-inflicts", "inflicts"], ["nf-immune", "immune"], ["nf-reacts", "reacts"], ["nf-wants", "wants"], ["nf-punishes", "punishes"], ["nf-likes", "defenderLikes"]];
   const FIELD_LABEL = { grants: "Defender gains", inflicts: "Inflicts on attacker", immune: "Defender immune to", reacts: "Defender punishes", wants: "Helps", punishes: "Shuts down", defenderLikes: "Boosts" };
 
+  // "8 contact physical, 1 projectile energy" (mediums, lights and heavy; mcoc.gg has no special-attack hits).
+  const hitsText = (h) => [["contact physical", h.contactPhysical], ["contact energy", h.contactEnergy], ["projectile physical", h.projectilePhysical], ["projectile energy", h.projectileEnergy]]
+    .filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ");
+
   function readNodeText() {
     const text = $("nf-text").value.trim();
     if (!text) { $("nf-readout").textContent = "Paste the node text first."; return; }
@@ -248,15 +254,17 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     for (const [id, k] of NODE_FIELDS) $(id).value = r[k].join(", ");
     if (!$("nf-desc").value.trim()) $("nf-desc").value = text;
     const found = Object.keys(FIELD_LABEL).filter((k) => r[k].length).map((k) => `<li><b>${FIELD_LABEL[k]}:</b> ${esc(r[k].join(", "))}${k === "wants" ? " <span class=\"note\">(answers to what it grants)</span>" : ""}</li>`).join("");
+    $("nf-contact").checked = r.contact === "punished";
+    const contactLine = r.contact ? "<li><b>Punishes contact:</b> yes (projectile attackers avoid it)</li>" : "";
     const unread = r.unread.length ? `<p style="margin:6px 0 0"><b>Couldn't read</b> (add these by hand if they matter):</p><ul style="margin:2px 0 0">${r.unread.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
-    $("nf-readout").innerHTML = (found ? `<ul style="margin:0">${found}</ul>` : "<p>No ability names found.</p>") + unread;
+    $("nf-readout").innerHTML = (found || contactLine ? `<ul style="margin:0">${found}${contactLine}</ul>` : "<p>No ability names found.</p>") + unread;
   }
   function renderNodes() {
     const line = (label, arr) => (arr && arr.length ? `<p><b>${label}:</b> ${esc(arr.join(", "))}</p>` : "");
     $("nodeList").innerHTML = lib.nodes.map((n) => `<div class="nodecard"><div class="row" style="justify-content:space-between"><h3>${esc(n.name)}</h3><span class="badge">${n.kind === "aw" ? "AW node" : n.kind === "custom" ? "Yours" : "Node type"}</span></div>
       ${n.desc ? `<p>${esc(n.desc)}</p>` : ""}
       ${line("Handled by tag", (n.counterTags || []).map((t) => eng.tagName(t).replace(/^AW: /, "#")))}
-      ${line("Defender gains", n.grants)}${line("Inflicts", n.inflicts)}${line("Defender immune to", n.immune)}${line("Defender punishes", n.reacts)}${line("Helps", n.wants)}${line("Shuts down", n.punishes)}${line("Boosts defenders with", n.defenderLikes)}${n.weight && Number(n.weight) !== 1 ? `<p><b>Weight:</b> ×${esc(n.weight)}</p>` : ""}
+      ${line("Defender gains", n.grants)}${line("Inflicts", n.inflicts)}${line("Defender immune to", n.immune)}${line("Defender punishes", n.reacts)}${line("Helps", n.wants)}${line("Shuts down", n.punishes)}${line("Boosts defenders with", n.defenderLikes)}${n.contact === "punished" ? "<p><b>Punishes contact:</b> projectile attackers avoid it</p>" : ""}${n.weight && Number(n.weight) !== 1 ? `<p><b>Weight:</b> ×${esc(n.weight)}</p>` : ""}
       <div class="acts"><button class="btn small" type="button" data-act="editNode" data-id="${esc(n.id)}">Edit</button>${(S.customNodes || []).some((c) => c.id === n.id) ? `<button class="btn small" type="button" data-act="delCustom" data-id="${esc(n.id)}">${data.nodes.nodes.some((b) => b.id === n.id) ? "Revert" : "Delete"}</button>` : ""}</div></div>`).join("");
     $("nf-tag").innerHTML = `<option value="">None</option>` + Object.keys(eng.db.tags).filter((t) => t.startsWith("AW")).map((t) => `<option value="${t}">${esc(eng.tagName(t))}</option>`).join("");
     $("nodesJson").value = JSON.stringify({ nodes: lib.nodes }, null, 1);
@@ -270,6 +278,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     $("nf-desc").value = n?.desc || "";
     for (const [id, k] of NODE_FIELDS) $(id).value = (n?.[k] || []).join(", ");
     $("nf-weight").value = String(n?.weight || 1);
+    $("nf-contact").checked = n?.contact === "punished";
     $("nf-text").value = "";
     $("nf-readout").innerHTML = "";
     $("nodeMsg").textContent = "";
@@ -410,6 +419,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
         counterTags: $("nf-tag").value ? [$("nf-tag").value] : [], grants: list("nf-grants"), inflicts: list("nf-inflicts"), immune: effects("nf-immune"), reacts: effects("nf-reacts"),
         wants: list("nf-wants"), punishes: list("nf-punishes"), defenderLikes: list("nf-likes") };
       if (Number($("nf-weight").value) !== 1) node.weight = Number($("nf-weight").value);
+      if ($("nf-contact").checked) node.contact = "punished";
       if (unknown.length) { $("nodeMsg").textContent = `Not mcoc.gg ability or effect names: ${unknown.join(", ")}. Check spelling in the Lookup tab.`; return; }
       const base = data.nodes.nodes.find((n) => n.id === node.id);
       if (base) node.kind = base.kind;

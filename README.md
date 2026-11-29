@@ -36,14 +36,15 @@ Weights are in `WEIGHTS` in `src/engine.js`.
 | Counters a defender ability (Evade, Unstoppable, Auto-Block, ...) | +8 / +12 each, up to +24 |
 | Handles what the defender or node puts on you: immune (+4 damage / +3 control each), can purify it (¾ of that), partly immune (½) | up to +14 |
 | Defender immune to your damage effects | up to −10 |
-| Defender punishes an effect you use | −6 each |
+| Defender punishes something you do: a specific effect, any debuff, any damaging effect, or an ability like Unblockable | −6 each, up to −12 |
 | Per node: tagged on mcoc.gg (+14), best counter to what it grants (+8 / +12), abilities it calls for (+6 each) | up to +18 per node |
 | Node shuts down an ability you have | −6 each |
+| Node punishes contact (Thorns): share of your basic hits that are projectiles | up to +12, within the node's +18 |
 | Class advantage | ±5 |
 | Attacker tactic | +8 |
 | R5 / ascension | +6 / +2 per level |
 
-Purify follows mcoc.gg's purify types: a stun-only purify doesn't help with Bleed, a "non-stun" purify or cleanse doesn't help with Stun, and conditional purifies count half. Only debuffs can be purified, so a defender's passives and instant Power Drain, Burn and Steal don't count.
+Immunity and purify follow mcoc.gg's own immunity rules (the ones its immunity filter uses), exported with the data. For each effect they say which codes count as full immunity, partial (conditional, potency or duration), or a purify that clears it. So conditional Debuff immunity and Tranquilize count as partial immunity to Bleed, a non-DOT or non-stun purify doesn't clear a Stun, and a Bleed-only purify only clears Bleed. Conditional purifies count half. Only debuffs can be purified, so a defender's passives don't count, and mcoc.gg lists no purify for Power Drain, Burn or Steal.
 
 A node counts as one problem: countering both Evade and Miss on an Evade / Miss node is worth the same as countering one, and a node ability the defender already has isn't credited twice.
 
@@ -72,12 +73,20 @@ To refresh, paste `scripts/export-mcoc-gg.js` into the browser console on mcoc.g
 
 | mcoc.gg field | Meaning |
 |---|---|
-| `ability_type` | `[1 buff/debuff, 2 passive, 0 other]`, `[1 self, 2 opponent]` |
-| `immune` | `I1` = Bleed, etc.; suffix `C` conditional, `P` potency, `D` duration |
-| `react` | effects the champion punishes |
+| `ability_type` | `[1 buff/debuff, 2 passive, 3 both, 0 other]`, `[1 self, 2 opponent]` |
+| `immune` | `I1` = Bleed, etc.; suffix `C` conditional, `P` potency, `D` duration, `CP` conditional potency. `P1`–`P9` and `C1`–`C2` are purify and cleanse types (with notes like "non-stun"), `T1` is Tranquilize |
+| `react` | what the champion punishes: an effect (`I1` Bleed), any debuff (`I45C`), damaging effects (`I39P`), or an ability through the `R` "reaction" codes (`I64R` Unblockable) |
+| `hits` | per basic attack, Contact or Projectile × Physical or Energy; kept as counts. mcoc.gg has none for special attacks |
 | `xchampion` / `xability` | defenders and abilities the champion counters |
 | `defensive` | on mcoc.gg's war defender list |
+| immunity filter (site code) | which immunity codes count as full, partial or purify coverage of each effect; saved as `immunity_rules_js` by the export script and parsed into `immunityRules` |
 | `tags` | `AW` tags used by a node's `counterTags` (`AW1`–`AW5` by default) are node counters; the other `AW` tags are season tactics |
+
+Not used, on purpose:
+- `synergy_ability` / `synergy_immune` / `synergy_xability`: these only apply with a particular teammate.
+- Stats, PI, relics, runes, rarity and raid roles: these don't affect matchups here.
+- `ability_map` and the other `*_map` fields: they point into each champion's ability text, which isn't part of the export.
+- `xnode`: mcoc.gg doesn't use it itself, and doesn't say what its values mean.
 
 ## Nodes and roster
 
@@ -91,6 +100,7 @@ To refresh, paste `scripts/export-mcoc-gg.js` into the browser console on mcoc.g
 - `defenderLikes`: defender abilities the node boosts
 - `counterTags`: mcoc.gg tag ids
 - `weight`: how much answering the node matters, 0.25–3 (default 1)
+- `contact`: `"punished"` when making contact hurts the attacker (Thorns and similar); projectile hits avoid it
 
 Nodes can also be added in the page's Nodes tab. Paste the node's in-game text there and **Fill fields from text** reads it into these fields: it finds mcoc.gg ability and effect names and sorts them by the words around them ("the Defender gains…", "inflicts … on the Attacker", "immune to…", "When the Attacker inflicts…"). Sentences it can't place are listed so you can add them by hand.
 

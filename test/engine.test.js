@@ -336,6 +336,70 @@ test("gaps: what the assigned attacker doesn't answer, and who on the team does"
   }
 });
 
+test("data carries mcoc.gg's immunity rules and hit data", () => {
+  const r = db.immunityRules;
+  assert.ok(Object.keys(r).length >= 40, "immunity rules exported from mcoc.gg's filter");
+  // Stun: only general, stun-and-DOT and stun purifies clear it.
+  assert.deepEqual([...r.I3.purify].sort(), ["C1", "P1", "P2", "P6"]);
+  // Conditional Debuff immunity and Tranquilize count as partial Bleed immunity.
+  assert.ok(r.I1.conditional.includes("I45C") && r.I1.conditional.includes("T1"));
+  assert.ok(db.champions.every((c) => Array.isArray(c.h) && c.h.length === 4), "every champion has basic-hit counts");
+});
+
+test("purify follows mcoc.gg's rules: non-DOT and non-stun purifies don't clear stuns", () => {
+  const stun = { nodes: ["stun-on-attacker"] };
+  const p3 = db.champions.find((c) => c.im.includes("P3") && !c.im.some((x) => ["P1", "P2", "P6", "C1", "I3", "I3C", "I45C", "T1", "I3D", "I45D", "I52D"].includes(x)));
+  assert.ok(p3, "a champion whose only purify is non-DOT");
+  assert.doesNotMatch(purifyText(eng.scoreAttack(p3.n, stun)), /Purifies/, p3.n);
+  // A conditional purify counts half.
+  const cond = db.champions.find((c) => c.im.includes("P4") && !c.im.some((x) => /^(P[12356789]|C[12])$/.test(x)) && !c.im.some((x) => x.startsWith("I1")));
+  const r = eng.scoreAttack(cond.n, { nodes: [{ id: "t-bleed", name: "Bleeder", inflicts: ["Bleed"] }] });
+  const pts = r.reasons.filter((x) => x.kind === "immune").reduce((a, x) => a + x.pts, 0);
+  assert.equal(pts, eng.weights.immuneDamage * eng.weights.purifyShare * 0.5, cond.n);
+});
+
+test("every defender reaction mcoc.gg lists is understood", () => {
+  for (const c of db.champions.filter((x) => (x.re || []).length)) assert.ok(eng.describe(c.n).reacts.length > 0, c.n);
+  const rx = (a, d) => eng.scoreAttack(a, { defender: d }).reasons.filter((x) => x.kind === "react").map((x) => x.text).join(" ");
+  assert.match(rx("Hit-Monkey", "Baron Zemo"), /Debuffs/);             // I45C: any debuff
+  assert.match(rx("Hit-Monkey", "Hulk (Ragnarok)"), /damaging effects/); // I39P: damaging effects
+  const unblockable = db.champions.find((c) => c.a.some(([id, , t]) => db.abilities[id].n === "Unblockable" && t === 1));
+  assert.match(rx(unblockable.n, "Ruby Thursday"), /Unblockable/);      // I64R: an attacker ability
+});
+
+test("ability type 3 (both buff/debuff and passive) counts as a purifiable debuff", () => {
+  const ab = (id) => db.abilities[id];
+  let found = null;
+  for (const c of db.champions) {
+    const t3 = c.a.find(([id, type, target]) => type === 3 && target === 2 && ab(id).imm && ab(id).n !== "Bleed");
+    if (t3) { found = [c, ab(t3[0]).n]; break; }
+  }
+  assert.ok(found, "a type-3 debuff in the data");
+  const [def, effect] = found;
+  const d = eng.describe(def.n);
+  assert.ok(d.abilities.debuffs.includes(effect) && d.abilities.passiveOpp.includes(effect));
+  const purifier = db.champions.find((c) => c.im.includes("C1"));
+  const base = db.immunities[ab(eng.abilityId(effect)).imm].base;
+  if ((db.immunityRules[base]?.purify || []).includes("C1")) assert.match(purifyText(eng.scoreAttack(purifier.n, { defender: def.n })), new RegExp(`Purifies[^;]*${effect}`));
+});
+
+test("contact-punishing nodes favour projectile attackers", () => {
+  const top = eng.rankAttackers(null, { nodes: ["thorns"] }).slice(0, 5);
+  for (const r of top) assert.match(r.reasons.map((x) => x.text).join(" "), /projectile|counters Thorns/, r.champion.n);
+  const melee = db.champions.find((c) => c.h[2] + c.h[3] === 0);
+  assert.ok(eng.unanswered(melee.n, { nodes: ["thorns"] }).some((g) => g.startsWith("Contact hits")));
+  const parsed = eng.parseNodeText("Each time the Attacker makes contact with the Defender, they take 5% Direct Damage.");
+  assert.equal(parsed.contact, "punished");
+  assert.deepEqual(parsed.grants, []);
+  assert.deepEqual(parsed.unread, []);
+});
+
+test("Lookup lists purifies separately from immunities", () => {
+  const d = eng.describe("Hit-Monkey");
+  assert.ok(!d.immunities.full.includes("Purify"));
+  assert.ok(d.immunities.purify.length > 0);
+});
+
 test("describe groups abilities by buff/debuff/passive", () => {
   const d = eng.describe("Hit-Monkey");
   assert.ok(d.abilities.debuffs.includes("Bleed"));

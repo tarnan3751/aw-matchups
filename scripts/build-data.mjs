@@ -66,6 +66,31 @@ for (const [id, a] of Object.entries(abilities)) {
   if (imm) a.imm = imm;
 }
 
+// mcoc.gg's immunity rules, parsed from the source of its immunity filter
+// (see scripts/export-mcoc-gg.js). For each effect id: which immunity codes
+// count as full, conditional, potency, duration or purify coverage of it.
+// { I1: { full: ["I1"], conditional: ["I45C", "I1C", "T1", ...], purify: ["C1", "P1", ...] }, ... }
+function parseImmunityRules(js) {
+  const rules = {};
+  if (!js) return rules;
+  const body = js.slice(js.indexOf("switch"));
+  let ids = [];
+  for (const line of body.split("\n")) {
+    const c = /case\s+"([^"]+)"\s*:/.exec(line);
+    if (c) { if (!ids.pending) ids = []; ids.push(c[1]); ids.pending = true; continue; }
+    const m = /_match\s*=\s*(?:_(\w+)\s*&&\s*)?_value\.inArray\("([^"]+)"\)/.exec(line);
+    if (m && ids.length) {
+      ids.pending = false;
+      const kind = m[1] || "full";
+      for (const id of ids) ((rules[id] ||= { full: [id] })[kind] ||= []).includes(m[2]) || rules[id][kind].push(m[2]);
+    }
+    if (/break;/.test(line)) ids = [];
+  }
+  return rules;
+}
+const immunityRules = parseImmunityRules(raw.immunity_rules_js);
+if (!Object.keys(immunityRules).length) console.warn("No immunity rules in this export (re-export with the current scripts/export-mcoc-gg.js); falling back to exact immunity matches.");
+
 // ---------- champions ----------
 const toISO = (d) => {
   const [m, day, y] = String(d || "").split("/").map(Number);
@@ -90,6 +115,14 @@ const champions = raw.data_champions.map((c) => {
   if (c.xability && c.xability.length) rec.xa = c.xability;
   if (c.defensive) rec.df = 1;
   if (c.ascend) rec.asc = 1;
+  // Basic hits (mediums, lights, heavy; mcoc.gg has no special-attack hits) by
+  // type: [Contact Physical, Contact Energy, Projectile Physical, Projectile Energy].
+  const hitCount = [0, 0, 0, 0];
+  for (const slot of (c.hits || []).slice(0, 7)) for (const h of slot) {
+    const k = ["CP", "CE", "PP", "PE"].indexOf(String(h).slice(0, 2));
+    if (k >= 0) hitCount[k]++;
+  }
+  if (hitCount.some(Boolean)) rec.h = hitCount;
   rec.d = toISO(c.date);
   return rec;
 });
@@ -106,12 +139,14 @@ const out = {
     exportedAt: raw.exported_at,
     builtAt: new Date().toISOString(),
     champions: champions.length,
+    immunityRules: Object.keys(immunityRules).length,
     newest: champions.reduce((a, b) => (a.d > b.d ? a : b)).n,
   },
   classes,
   abilities,
   immunities,
   tags,
+  immunityRules,
   champions,
 };
 

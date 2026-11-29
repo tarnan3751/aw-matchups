@@ -249,6 +249,7 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:13px;c
         <label>Attacker abilities that help<textarea id="nf-wants" placeholder="Nullify, Heal Block"></textarea></label>
         <label>Attacker abilities it punishes<textarea id="nf-punishes" placeholder="Evade"></textarea></label>
         <label>Defender abilities it boosts<textarea id="nf-likes" placeholder="Regeneration"></textarea></label>
+        <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="nf-contact"> Making contact hurts the attacker (projectile hits avoid it)</label>
         <label>How much it matters<select id="nf-weight"><option value="0.5">Mild (×0.5)</option><option value="1" selected>Normal</option><option value="1.5">Nasty (×1.5)</option><option value="2">Brutal (×2)</option></select></label>
         <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><button class="btn primary" type="submit">Save node</button><button class="btn" type="button" id="nf-cancel">Clear</button></div>
       </form>

@@ -23,6 +23,7 @@ export const WEIGHTS = {
   nodeWant: 6,
   nodeWantCap: 18,
   nodeCap: 18,         // total credit per node (tag + best ability counter + wants)
+  projectile: 12,      // on a node that punishes contact: scaled by the share of basic hits that are projectiles
   nodePunish: 6,
   classEdge: 5,
   tactic: 8,
@@ -53,26 +54,14 @@ const BIG_COUNTERS = new Set([
 // Immunity base ids that are damage (vs control).
 const DAMAGE_IMMS = new Set(["I1", "I2", "I4", "I5", "I6", "I7", "I8", "I19", "I38", "I46", "I48", "I60", "I23"]);
 
-// Effects that hit you as instant power changes, not debuffs: purify can't touch them.
+// Effects that hit you as instant power changes, not debuffs: purify can't touch
+// them. Only used when the data has no mcoc.gg immunity rules (older exports);
+// the rules list no purify for these either.
 const NOT_PURIFIABLE = new Set(["I18", "I21", "I23", "I46"]); // Power Steal, Power Drain, Power Burn, Energy Damage Effects
 
-// What each mcoc.gg purify type clears ("stun", damage over time "dot", anything else "other"),
-// and how reliably: conditional purifies count half. From the type notes in the immunity data.
-const PURIFY = {
-  P1: { dot: 1, stun: 1, other: 1 },           // Purify
-  P2: { dot: 1, stun: 1 },                     // Purify: stun and DOT
-  P3: { stun: 1, other: 1 },                   // Purify: non-DOT
-  P4: { dot: 0.5, stun: 0.5, other: 0.5 },     // Purify: conditional
-  P5: { dot: 0.5 },                            // Purify DOT: conditional
-  P6: { stun: 1 },                             // Purify Stun
-  P7: { dot: 0.5, stun: 0.5, other: 0.5 },     // Purify: conditional (Wasp)
-  P8: { bleed: 1 },                            // Purify Bleed
-  P9: { dot: 1, other: 1 },                    // Purify: non-stun
-  C1: { dot: 1, stun: 1, other: 1 },           // Cleanse
-  C2: { dot: 1, other: 1 },                    // Cleanse: non-stun
-};
-const DOT_IMMS = new Set([...DAMAGE_IMMS].filter((b) => !NOT_PURIFIABLE.has(b)));
-const purifyCategory = (base) => (base === "I3" ? "stun" : DOT_IMMS.has(base) ? "dot" : "other");
+// mcoc.gg ability_type: [type, target]. type 1 = buff/debuff, 2 = passive,
+// 3 = both (mcoc.gg's filter counts it as each), 0 = other.
+const isDebuffType = (type) => type === 1 || type === 3;
 
 const STYLE_DEF = new Set(["S4", "S5", "S6", "S7", "S8"]);
 const CLASS_BEATS = { 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 1 }; // Cosmic>Tech>Mutant>Skill>Science>Mystic>Cosmic
@@ -96,6 +85,40 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   const tagName = (id) => db.tags[id] || id;
   const className = (id) => db.classes[id] || "?";
 
+  const RULES = db.immunityRules || {};
+  const CONDITIONAL_CODE = (code) => /CONDITIONAL/i.test((db.immunities[code] && db.immunities[code].note) || "");
+
+  // What a defender punishes (mcoc.gg "react"): specific effects by immunity
+  // base, any Debuff (I45/I45C), any damaging effect (I39 Damaging Effects,
+  // I0 Damaging Debuffs), or an attacker ability (the "REACTION" codes, e.g.
+  // I64R Unblockable, I63R Pierce, which have no immunity of their own).
+  function resolveReacts(codes) {
+    const out = { bases: new Set(), anyDebuff: false, damaging: false, abilities: new Set() };
+    for (const code of codes) {
+      const rec = db.immunities[code];
+      if (!rec) continue;
+      if (rec.base === "I45") { out.anyDebuff = true; continue; }
+      if (rec.base === "I39" || rec.base === "I0") { out.damaging = true; continue; }
+      const plain = Object.entries(db.immunities).find(([id, x]) => x.base === rec.base && x.q === "");
+      if (plain) { out.bases.add(rec.base); continue; }
+      // No plain immunity for this base: match it to an ability or effect by name.
+      const k = norm(rec.n);
+      const viaImm = Object.values(db.immunities).find((x) => x.q === "" && [k, k + "effect", k + "effects"].includes(norm(x.n)));
+      if (viaImm) { out.bases.add(viaImm.base); continue; }
+      const ab = Object.entries(db.abilities).find(([, a]) => norm(a.n) === k);
+      if (ab) { out.abilities.add(Number(ab[0])); if (ab[1].imm) out.bases.add(db.immunities[ab[1].imm]?.base || ab[1].imm); }
+    }
+    return out;
+  }
+
+  // Share of a champion's basic hits (mediums, lights, heavy) that are
+  // projectiles, from mcoc.gg's hit data ([CP, CE, PP, PE] counts). null if unknown.
+  function projectileShare(c) {
+    if (!c.h) return null;
+    const total = c.h.reduce((a, b) => a + b, 0);
+    return total ? (c.h[2] + c.h[3]) / total : null;
+  }
+
   // Precompute per-champion sets.
   const info = new Map();
   for (const c of db.champions) {
@@ -114,17 +137,44 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       if (target !== 2) continue;
       const imm = db.abilities[id] && db.abilities[id].imm;
       const base = imm ? (db.immunities[imm] ? db.immunities[imm].base : imm) : null;
-      if (base && (type === 1 || !inflicts.has(base))) inflicts.set(base, id); // name the debuff over a passive
-      if (type === 1) { if (base) debuffBases.add(base); else otherDebuffs.push(id); }
+      if (base && (isDebuffType(type) || !inflicts.has(base))) inflicts.set(base, id); // name the debuff over a passive
+      if (isDebuffType(type)) { if (base) debuffBases.add(base); else otherDebuffs.push(id); }
     }
-    // Purify types this champ has. A Purify or Cleanse ability with no type on
-    // mcoc.gg is treated as conditional.
-    const purify = [...fullImm].filter((b) => PURIFY[b]);
-    if (!purify.length && c.a.some(([id]) => ["purify", "cleanse"].includes(norm(db.abilities[id]?.n)))) purify.push("P4");
     info.set(c.id, {
-      abil, fullImm, partImm, inflicts, debuffBases, otherDebuffs, purify,
-      tags: new Set(c.t), xc: new Set(c.xc || []), xa: new Set(c.xa || []), re: new Set((c.re || []).map((r) => (db.immunities[r] ? db.immunities[r].base : r))),
+      abil, fullImm, partImm, inflicts, debuffBases, otherDebuffs, imCodes: new Set(c.im), projectile: projectileShare(c),
+      tags: new Set(c.t), xc: new Set(c.xc || []), xa: new Set(c.xa || []), re: resolveReacts(c.re || []),
     });
+  }
+
+  // How a champion copes with an effect being put on them, by mcoc.gg's own
+  // immunity rules (db.immunityRules): full immunity, partial (conditional,
+  // potency or duration), and purify (1, or 0.5 for a conditional purify).
+  // Immunity to all Debuffs covers any debuff. Only debuffs can be purified.
+  function coverage(ai, base, debuff) {
+    const r = RULES[base];
+    const has = (list) => (list || []).some((x) => ai.imCodes.has(x));
+    const allDebuffs = debuff && ai.imCodes.has("I45");
+    if (!r) {
+      return { full: ai.fullImm.has(base) || allDebuffs, partial: ai.partImm.has(base), purify: debuff && !NOT_PURIFIABLE.has(base) ? legacyPurify(ai) : 0 };
+    }
+    let purify = 0;
+    if (debuff) for (const x of r.purify || []) if (ai.imCodes.has(x)) purify = Math.max(purify, CONDITIONAL_CODE(x) ? 0.5 : 1);
+    return { full: has(r.full) || allDebuffs, partial: has(r.conditional) || has(r.potency) || has(r.duration), purify };
+  }
+  // Debuffs with no immunity of their own (Fear, Marked...): covered by Debuffs
+  // immunity, partly by conditional Debuffs immunity or Tranquilize, and purified
+  // by the purifies mcoc.gg counts for a plain non-damage debuff (Armor Break's list).
+  function coverageOther(ai) {
+    let purify = 0;
+    for (const x of (RULES.I14 && RULES.I14.purify) || []) if (ai.imCodes.has(x)) purify = Math.max(purify, CONDITIONAL_CODE(x) ? 0.5 : 1);
+    if (!RULES.I14) purify = legacyPurify(ai);
+    return { full: ai.imCodes.has("I45"), partial: ai.imCodes.has("I45C") || ai.imCodes.has("T1"), purify };
+  }
+  // Without rules: any Purify/Cleanse immunity code counts, conditional ones half.
+  function legacyPurify(ai) {
+    let f = 0;
+    for (const x of ai.imCodes) if (/^[PC]\d/.test(x)) f = Math.max(f, CONDITIONAL_CODE(x) ? 0.5 : 1);
+    return f;
   }
 
   function findChampion(q) {
@@ -177,6 +227,17 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     return imm ? (db.immunities[imm] ? db.immunities[imm].base : imm) : null;
   }
 
+  // Node "reacts" are effect bases; Debuffs (I45) and damaging effects mean any.
+  function resolveReactBases(bases) {
+    const out = { bases: new Set(), anyDebuff: false, damaging: false, abilities: new Set() };
+    for (const b of bases) {
+      if (b === "I45") out.anyDebuff = true;
+      else if (b === "I39" || b === "I0") out.damaging = true;
+      else out.bases.add(b);
+    }
+    return out;
+  }
+
   function resolveNode(n) {
     if (!n) return null;
     if (n._resolved) return n;
@@ -194,16 +255,9 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       _immune: (n.immune || []).map(effectBase).filter(Boolean),
       _reacts: (n.reacts || []).map(effectBase).filter(Boolean),
       _weight: Math.min(3, Math.max(0.25, Number(n.weight) || 1)),
+      _contact: n.contact === "punished",
       _resolved: true,
     };
-  }
-
-  // How well a champion's purify types clear an effect (0, 0.5 or 1).
-  function purifyFactorOf(ai, base) {
-    let f = 0;
-    const cat = base ? purifyCategory(base) : "other";
-    for (const t of ai.purify) f = Math.max(f, PURIFY[t][cat] || 0, base === "I1" ? PURIFY[t].bleed || 0 : 0);
-    return f;
   }
 
   // A fight with the path-wide nodes added (no duplicates).
@@ -229,12 +283,13 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       }
     }
     for (const n of nodes) {
+      if (n._contact) out.push({ label: `Contact hits (${n.name})`, handles: (ai) => (ai.projectile || 0) >= 0.5 });
       if (n._tags.length || n._grants.length || n._wants.length) {
         out.push({ label: `${n.name} node`, handles: (ai) => n._tags.some((t) => ai.tags.has(t)) || n._grants.some((id) => ai.xa.has(id)) || n._wants.some((id) => ai.abil.has(id)) });
       }
       for (const imm of n._inflictImm) {
         const b = db.immunities[imm]?.base || imm;
-        out.push({ label: `${immName(imm)} (${n.name})`, handles: (ai) => ai.fullImm.has(b) || ai.partImm.has(b) || (!NOT_PURIFIABLE.has(b) && purifyFactorOf(ai, b) >= 0.5) });
+        out.push({ label: `${immName(imm)} (${n.name})`, handles: (ai) => { const cv = coverage(ai, b, true); return cv.full || cv.partial || cv.purify >= 0.5; } });
       }
     }
     for (const name of fight.grants || []) {
@@ -298,14 +353,14 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       const b = db.immunities[imm]?.base || imm;
       if (!incoming.has(b)) incoming.set(b, { base: b, src: n.name, node: true, name: immName(imm), debuff: true });
     }
-    const purifyFactor = (base) => purifyFactorOf(ai, base);
     let immPts = 0; const immHits = [], purHits = [];
     for (const inc of incoming.values()) {
       const { base, debuff } = inc;
       const val = base && DAMAGE_IMMS.has(base) ? W.immuneDamage : W.immuneControl;
-      if (base && ai.fullImm.has(base)) { immPts += val; immHits.push(inc); continue; }
-      const part = base && ai.partImm.has(base) ? 0.5 : 0;
-      const pur = debuff && !NOT_PURIFIABLE.has(base) ? purifyFactor(base) * W.purifyShare : 0;
+      const cv = base ? coverage(ai, base, debuff) : coverageOther(ai);
+      if (cv.full) { immPts += val; immHits.push(inc); continue; }
+      const part = cv.partial ? 0.5 : 0;
+      const pur = debuff ? cv.purify * W.purifyShare : 0;
       if (pur && pur >= part) { immPts += val * pur; purHits.push(inc); }
       else if (part) { immPts += val * part; immHits.push({ ...inc, name: inc.name + " (partial)" }); }
     }
@@ -320,28 +375,44 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
 
     // 4. Your damage effects the defender ignores; 5. defender reacts to them.
     // Both come from the defender and from nodes ("immune", "reacts").
-    const defImm = new Map(), defRe = new Map(); // base -> where it comes from
-    if (di) { for (const b of di.fullImm) defImm.set(b, D.n); for (const b of di.re) defRe.set(b, D.n); }
+    const nodeImm = new Map(), nodeRe = new Map(); // base -> node name
     for (const n of nodes) {
-      for (const b of n._immune) if (!defImm.has(b)) defImm.set(b, n.name);
-      for (const b of n._reacts) if (!defRe.has(b)) defRe.set(b, n.name);
+      for (const b of n._immune) if (!nodeImm.has(b)) nodeImm.set(b, n.name);
+      for (const b of n._reacts) if (!nodeRe.has(b)) nodeRe.set(b, n.name);
     }
     const from = (srcs) => { const u = [...new Set(srcs)]; return u.length === 1 && D && u[0] === D.n ? D.n : `Defender (${u.join(", ")})`; };
     const mine = [...ai.inflicts.entries()].filter(([b]) => DAMAGE_IMMS.has(b));
-    if (mine.length && defImm.size) {
-      const immuneTo = (b) => defImm.get(b) || (ai.debuffBases.has(b) ? defImm.get("I45") : null); // I45 = all Debuffs
+    if (mine.length && (di || nodeImm.size)) {
+      // The defender's own full immunity (by mcoc.gg's rules, incl. all-Debuffs immunity), or a node's.
+      const immuneTo = (b) => {
+        const debuff = ai.debuffBases.has(b);
+        if (di && coverage(di, b, debuff).full) return D.n;
+        return nodeImm.get(b) || (debuff ? nodeImm.get("I45") : null) || null;
+      };
       const blocked = mine.filter(([b]) => immuneTo(b));
       if (blocked.length) add(-Math.round(W.wastedDamage * (blocked.length / mine.length)), `${from(blocked.map(([b]) => immuneTo(b)))} is immune to your ${blocked.map(([, id]) => abilityName(id)).join(", ")}`, "wasted");
     }
-    let rx = 0; const rxNames = [], rxSrc = [];
-    for (const [b, id] of ai.inflicts) if (defRe.has(b)) { rx += W.react; rxNames.push(abilityName(id)); rxSrc.push(defRe.get(b)); }
-    if (rx) add(-Math.min(W.reactCap, rx), `${from(rxSrc)} reacts to ${rxNames.join(", ")}`, "react");
+    // What the defender (or a node) punishes you for: specific effects, any
+    // debuff, any damaging effect, or abilities like Unblockable.
+    const rxHits = []; // [name, source]
+    const reacts = [];
+    if (di) reacts.push([di.re, D.n]);
+    for (const n of nodes) if (n._reacts.length) reacts.push([resolveReactBases(n._reacts), n.name]);
+    const seen = new Set();
+    const hit = (name, src) => { if (!seen.has(name)) { seen.add(name); rxHits.push([name, src]); } };
+    for (const [r, src] of reacts) {
+      for (const [b, id] of ai.inflicts) if (r.bases.has(b)) hit(abilityName(id), src);
+      if (r.anyDebuff && (ai.debuffBases.size || ai.otherDebuffs.length)) hit("Debuffs", src);
+      if (r.damaging && [...ai.inflicts.keys()].some((b) => DAMAGE_IMMS.has(b))) hit("damaging effects", src);
+      for (const id of r.abilities) if (ai.abil.has(id)) hit(abilityName(id), src);
+    }
+    if (rxHits.length) add(-Math.min(W.reactCap, rxHits.length * W.react), `${from(rxHits.map((x) => x[1]))} reacts to ${rxHits.map((x) => x[0]).join(", ")}`, "react");
 
     // 6. Nodes. Each node is one problem to solve, so its credit is capped as a
     // whole: the tag, the best single counter to what it grants (Evade and Miss
     // are the same problem), and the abilities it calls for.
     // A node's weight (0.25-3, default 1) scales how much answering it matters.
-    const groups = nodes.map((n) => ({ name: n.name, tags: n._tags, grants: n._grants, wants: n._wants, punishes: n._punishes, weight: n._weight }));
+    const groups = nodes.map((n) => ({ name: n.name, tags: n._tags, grants: n._grants, wants: n._wants, punishes: n._punishes, weight: n._weight, contact: n._contact }));
     const extra = (fight.grants || []).map(abilityId).filter((id) => id != null);
     if (extra.length) groups.push({ name: "Defender gains", tags: [], grants: extra, wants: [], punishes: [], weight: 1 });
     for (const g of groups) {
@@ -358,6 +429,8 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       let w = 0; const wn = [];
       for (const id of g.wants) if (ai.abil.has(id)) { w += W.nodeWant; wn.push(abilityName(id)); }
       if (w) { pts += Math.min(W.nodeWantCap, w); parts.push(`brings ${wn.join(", ")}`); }
+      // Contact-punishing nodes (Thorns and the like): projectile hits avoid them.
+      if (g.contact && ai.projectile) { pts += Math.round(W.projectile * ai.projectile); parts.push(`${Math.round(ai.projectile * 100)}% of basic hits are projectiles`); }
       if (pts) add(Math.round(Math.min(W.nodeCap, pts) * g.weight * 10) / 10, `${g.name}: ${parts.join("; ")}`, "node");
       const pn = g.punishes.filter((id) => ai.abil.has(id)).map(abilityName);
       if (pn.length) add(-Math.round(W.nodePunish * pn.length * g.weight * 10) / 10, `${g.name} shuts down your ${pn.join(", ")}`, "node");
@@ -503,8 +576,8 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   const PRESSURE_K = 5;
   const PRESSURE_POOL = 25; // attackers rescored on a node: top N vs the defender plus top N vs the node
   const pressureCache = new Map();
-  const nodeKey = (n) => JSON.stringify([n.id, n.grants, n.inflicts, n.wants, n.punishes, n.counterTags, n.immune, n.reacts, n.weight]);
-  const affectsAttack = (n) => !!(n && (n._tags.length || n._grants.length || n._inflictImm.length || n._wants.length || n._punishes.length || n._immune.length || n._reacts.length));
+  const nodeKey = (n) => JSON.stringify([n.id, n.grants, n.inflicts, n.wants, n.punishes, n.counterTags, n.immune, n.reacts, n.weight, n.contact]);
+  const affectsAttack = (n) => !!(n && (n._tags.length || n._grants.length || n._inflictImm.length || n._wants.length || n._punishes.length || n._immune.length || n._reacts.length || n._contact));
   const topOf = (cands, fight) => cands
     .map((a) => ({ champion: a, score: scoreAttack(a, fight).score }))
     .sort((x, y) => y.score - x.score);
@@ -549,7 +622,9 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     if (defAbs.length) add(Math.min(W.defAbilityCap, defAbs.length * W.defAbility), `Defensive kit: ${defAbs.join(", ")}`, "kit");
     const styles = D.t.filter((t) => STYLE_DEF.has(t)).map(tagName);
     if (styles.length) add(styles.length * W.defStyle, styles.join(", "), "style");
-    if (di.re.size) add(Math.min(W.defReactCap, di.re.size * W.defReact), `Punishes ${[...di.re].map(immName).join(", ")}`, "react");
+    const punishes = [...[...di.re.bases].map(immName), ...(di.re.anyDebuff ? ["Debuffs"] : []), ...(di.re.damaging ? ["damaging effects"] : []), ...[...di.re.abilities].map(abilityName)];
+    const uniq = [...new Set(punishes)];
+    if (uniq.length) add(Math.min(W.defReactCap, uniq.length * W.defReact), `Punishes ${uniq.join(", ")}`, "react");
     const fullImms = [...di.fullImm].filter((b) => db.immunities[b]);
     if (fullImms.length) add(Math.min(W.defImmunityCap, fullImms.length * W.defImmunity), `Immune to ${fullImms.map(immName).join(", ")}`, "immune");
     for (const t of opts.defenderTactics || []) if (di.tags.has(t)) add(W.defTactic, `Defender tactic ${tagName(t).replace(/^AW: /, "#")}`, "tactic");
@@ -679,7 +754,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     return a > d ? "atk" : d >= 0 ? "def" : null;
   };
   function parseNodeText(text) {
-    const out = { grants: [], inflicts: [], immune: [], reacts: [], punishes: [], defenderLikes: [], wants: [], found: [], unread: [] };
+    const out = { grants: [], inflicts: [], immune: [], reacts: [], punishes: [], defenderLikes: [], wants: [], contact: null, found: [], unread: [] };
     const push = (field, name, sentence) => {
       if (!out[field].includes(name)) out[field].push(name);
       out.found.push({ field, name, sentence });
@@ -695,11 +770,16 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
           taken.push([a, b]); hits.push({ ...t, at: a, end: b });
         }
       }
-      if (!hits.length) { out.unread.push(sentence); continue; }
+      // "Contact" damage to the attacker (Thorns-like): projectile attackers avoid it.
+      const contactHurts = /\b(?:mak(?:e|es|ing) contact|contact (?:attacks?|hits?|damage))\b/i.test(sentence)
+        && /\b(?:damage|take|takes|suffer|suffers|inflict|inflicts|burn|bleed|poison|shock|thorns|reflect)/i.test(sentence);
+      if (contactHurts) { out.contact = "punished"; out.found.push({ field: "contact", name: "Contact punished", sentence }); }
+      if (!hits.length) { if (!contactHurts) out.unread.push(sentence); continue; }
       const low = sentence.toLowerCase();
       const cond = /^(?:when|whenever|if|while|each time|every time|after|once)\b/.test(low) ? low.indexOf(",") : -1;
       let used = 0;
       for (const h of hits.sort((x, y) => x.at - y.at)) {
+        if (contactHurts && /damage$/i.test(h.name)) continue; // the harm contact does, not something the defender gains
         const ab = h.ability != null ? db.abilities[h.ability] : null;
         const isEffect = !!(ab ? ab.imm : true); // something that can be put on a champion
         const clauseStart = Math.max(low.lastIndexOf(",", h.at) + 1, cond >= 0 && h.at > cond ? cond + 1 : 0);
@@ -720,7 +800,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
         else if (ab) field = "grants";
         if (field) { push(field, h.name, sentence); used++; }
       }
-      if (!used) out.unread.push(sentence);
+      if (!used && !contactHurts) out.unread.push(sentence);
     }
     // Abilities that answer what the node grants, from the node types in the library.
     for (const g of out.grants) {
@@ -739,17 +819,22 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     const group = { buffs: [], debuffs: [], passiveSelf: [], passiveOpp: [], other: [] };
     for (const [id, type, target] of c.a) {
       const nm = abilityName(id);
-      if (type === 1 && target === 1) group.buffs.push(nm);
-      else if (type === 1 && target === 2) group.debuffs.push(nm);
-      else if (type === 2 && target === 1) group.passiveSelf.push(nm);
-      else if (type === 2 && target === 2) group.passiveOpp.push(nm);
-      else group.other.push(nm);
+      // Type 3 is both a buff/debuff and a passive: list it in both.
+      if (isDebuffType(type) && target === 1) group.buffs.push(nm);
+      if (isDebuffType(type) && target === 2) group.debuffs.push(nm);
+      if ((type === 2 || type === 3) && target === 1) group.passiveSelf.push(nm);
+      if ((type === 2 || type === 3) && target === 2) group.passiveOpp.push(nm);
+      if (!type || !target) group.other.push(nm);
     }
-    const imms = { full: [], partial: [] };
+    // Purify/Cleanse codes (P*, C*, and R codes noted PURIFY) are listed
+    // separately: they clear effects, they don't make the champion immune.
+    const imms = { full: [], partial: [], purify: [] };
     for (const im of c.im) {
       const rec = db.immunities[im];
       if (!rec) continue;
-      if (rec.q === "") imms.full.push(rec.n);
+      const note = rec.note ? ` (${rec.note.toLowerCase()})` : "";
+      if (rec.k === "purify" || /PURIFY/.test(rec.note)) imms.purify.push(/PURIFY/.test(rec.note) ? `${rec.n}` : `${rec.n}${note}`);
+      else if (rec.q === "") imms.full.push(rec.n);
       else imms.partial.push(`${rec.n} (${(rec.note || rec.q).toLowerCase()})`);
     }
     return {
@@ -760,7 +845,8 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       style: c.t.filter((t) => /^S\d$/.test(t)).map(tagName),
       abilities: group,
       immunities: imms,
-      reacts: [...i.re].map(immName),
+      hits: c.h ? { contactPhysical: c.h[0], contactEnergy: c.h[1], projectilePhysical: c.h[2], projectileEnergy: c.h[3] } : null,
+      reacts: [...new Set([...[...i.re.bases].map(immName), ...(i.re.anyDebuff ? ["Debuffs"] : []), ...(i.re.damaging ? ["Damaging effects"] : []), ...[...i.re.abilities].map(abilityName)])],
       counters: [...i.xc].map((id) => byId.get(id)?.n).filter(Boolean),
       countersAbilities: [...i.xa].map(abilityName),
       counteredBy: (c.cb || []).map((id) => byId.get(id)?.n).filter(Boolean),
