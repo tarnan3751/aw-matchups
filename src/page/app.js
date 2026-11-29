@@ -98,7 +98,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
         <div class="fhead"><span class="node">${i + 1}</span><select id="fw-${i}" class="fw" data-act="fightWeight" data-i="${i}" aria-label="How much fight ${i + 1} matters">${FIGHT_WEIGHTS.map(([v, l]) => `<option value="${v}"${v === w ? " selected" : ""}>${l}</option>`).join("")}</select><span class="cls">${c ? dot(c) + " " + esc(eng.className(c.c)) : ""}</span><button class="x" type="button" data-act="delFight" data-i="${i}" aria-label="Remove fight ${i + 1}">×</button></div>
         <input id="def-${i}" list="champList" placeholder="Defender" autocomplete="off" value="${esc(f.defender)}" data-act="defender" data-i="${i}" aria-label="Defender for fight ${i + 1}"${bad ? ' aria-invalid="true" style="border-color:var(--red)"' : ""}>
         ${chips ? `<div class="chips">${chips}</div>` : ""}
-        <select id="addnode-${i}" data-act="addNode" data-i="${i}" aria-label="Add a node to fight ${i + 1}">${opts}</select>
+        <select id="addnode-${i}" class="add" data-act="addNode" data-i="${i}" aria-label="Add a node to fight ${i + 1}">${opts}</select>
         <div class="pick">${pc ? `${dot(pc)}<b>${esc(pc.n)}</b><span class="sc">${Math.round(p.result.score)}</span>` : `<span class="note">${bad ? "Defender not found" : "Pick a defender or node"}</span>`}</div>
         ${p && p.synergyGain > 0 ? `<div class="note syn">+${Math.round(p.synergyGain)} from ${esc(p.result.synergies.map((x) => x.name).join(", "))}</div>` : ""}
         ${gaps}
@@ -117,7 +117,8 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     $("teams").innerHTML = plan.teams.map((t, ti) => `<div class="team${ti === S.teamSel ? " sel" : ""}" data-team="${ti}" tabindex="0" role="button" aria-pressed="${ti === S.teamSel}">
       <div class="tt"><div class="chips">${t.members.map((m) => `<span class="chip mine">${dot(m.champ)}${esc(m.champ.n)}</span>`).join("")}</div><span class="tot">${Math.round(t.score)}</span></div>
       ${teamSynergies(t)}
-      <ul class="assign">${t.assign.map((a) => { const f = plan.valid[a.fight]; const w = Number(f.weight) || 1; return `<li><span>Fight ${f._i + 1}${w > 1 ? ` (${w >= 2 ? "boss" : "mini-boss"})` : ""}${f.defender ? " · " + esc(f.defender) : ""}${a.gaps.length ? ` <span class="gapn" title="${esc(a.gaps.map((g) => g.label).join("; "))}">${a.gaps.length} unanswered</span>` : ""}</span><span><b>${esc(plan.entries[a.index].champ.n)}</b> ${Math.round(a.result.score)}</span></li>`; }).join("")}</ul>
+      <ul class="assign">${t.assign.map((a) => { const f = plan.valid[a.fight]; const w = Number(f.weight) || 1; const gapTitle = a.gaps.length ? `${a.gaps.length} unanswered: ${a.gaps.map((g) => g.label).join("; ")}` : "";
+        return `<li><span class="al"><span class="fn${w > 1 ? " boss" : ""}" title="Fight ${f._i + 1}${w > 1 ? (w >= 2 ? ", boss" : ", mini-boss") : ""}">${f._i + 1}</span><span class="lbl">${f.defender ? esc(f.defender) : "Node fight"}</span>${a.gaps.length ? `<span class="gapn" title="${esc(gapTitle)}" aria-label="${esc(gapTitle)}">${a.gaps.length}</span>` : ""}</span><span class="ar"><b>${esc(plan.entries[a.index].champ.n)}</b><span class="s">${Math.round(a.result.score)}</span></span></li>`; }).join("")}</ul>
     </div>`).join("");
   }
 
@@ -190,6 +191,8 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   function renderDefense() {
     $("defTactic2").innerHTML = tacticOptions(S.defTactic);
     $("slotCount").textContent = `${S.slots.length} node${S.slots.length === 1 ? "" : "s"}`;
+    $("slotMinus").disabled = S.slots.length <= 1;
+    $("slotPlus").disabled = S.slots.length >= 10;
     const tactics = S.defTactic ? [S.defTactic] : [];
     const res = eng.planDefense(S.roster, { nodes: S.slots.map((s) => s || null), defenderTactics: tactics, excluded: S.defExcluded });
     const nodeOpts = (sel) => `<option value="">Any node</option>` + NODE_GROUPS.map(([label, test]) => {
@@ -245,7 +248,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   function renderRoster() {
     $("rosterTitle").textContent = `Roster · ${S.roster.length} champions`;
     const groups = [5, 4, 3, 2, 1].map((r) => [r, S.roster.map((x, i) => ({ ...x, i })).filter((x) => x.rank === r).sort((a, b) => a.name.localeCompare(b.name))]).filter(([, l]) => l.length);
-    $("rosterList").innerHTML = groups.map(([r, l]) => `<h3 style="margin-top:18px">Rank ${r} · ${l.length}</h3><ul class="rlist">${l.map((x) => {
+    $("rosterList").innerHTML = groups.map(([r, l]) => `<div class="rgroup"><h3>Rank ${r}</h3><span class="note">${l.length} champion${l.length === 1 ? "" : "s"}</span></div><ul class="rlist">${l.map((x) => {
       const c = champ(x.name);
       return `<li>${dot(c)}<span class="n">${esc(x.name)}</span>
         <select id="rr-${x.i}" data-act="rRank" data-i="${x.i}" aria-label="Rank for ${esc(x.name)}">${[5, 4, 3, 2, 1].map((v) => `<option${v === x.rank ? " selected" : ""}>${v}</option>`).join("")}</select>
@@ -299,6 +302,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     $("nf-text").value = "";
     $("nf-readout").innerHTML = "";
     $("nodeMsg").textContent = "";
+    $("nodeMsg").classList.remove("ok");
   }
 
   // ---------- shell ----------
@@ -444,6 +448,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
       S.customNodes = (S.customNodes || []).filter((c) => c.id !== node.id).concat(node);
       rebuildLibrary(); fillForm(null); refresh();
       $("nodeMsg").textContent = `Saved ${name}.`;
+      $("nodeMsg").classList.add("ok");
     });
   }
 
