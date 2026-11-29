@@ -11,6 +11,7 @@ export const WEIGHTS = {
   direct: 30,          // mcoc.gg lists the attacker as a counter for this defender
   abilityCounter: 8,   // attacker counters one of the defender's (or node's) abilities
   abilityCounterBig: 12,
+  abilityCounterCap: 24, // total for countering the defender's own abilities
   immuneDamage: 4,     // attacker fully immune to a damaging effect the defender/node inflicts
   immuneControl: 3,    // ...to a control effect (stun, power control, nullify...)
   immuneCap: 14,
@@ -21,6 +22,7 @@ export const WEIGHTS = {
   nodeTag: 14,         // mcoc.gg tags the attacker for this node
   nodeWant: 6,
   nodeWantCap: 18,
+  nodeCap: 18,         // total credit per node (tag + best ability counter + wants)
   nodePunish: 6,
   classEdge: 5,
   tactic: 8,
@@ -128,8 +130,11 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
 
   const abilityId = (name) => (typeof name === "number" ? name : abilityByName.get(norm(name)));
 
+  const counterValue = (abilityNm) => (BIG_COUNTERS.has(abilityNm) ? W.abilityCounterBig : W.abilityCounter);
+
   function resolveNode(n) {
     if (!n) return null;
+    if (n._resolved) return n;
     if (typeof n === "string") n = nodeLibrary.nodes.find((x) => x.id === n || norm(x.name) === norm(n));
     if (!n) return null;
     const ids = (arr) => (arr || []).map(abilityId).filter((x) => x != null);
@@ -141,6 +146,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       _defLikes: ids(n.defenderLikes),
       _inflictImm: ids(n.inflicts).map((id) => db.abilities[id] && db.abilities[id].imm).filter(Boolean),
       _tags: n.counterTags || [],
+      _resolved: true,
     };
   }
 
@@ -167,18 +173,17 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     // 1. Direct counter from mcoc.gg
     if (D && ai.xc.has(D.id)) add(W.direct, `mcoc.gg lists as a counter for ${D.n}`, "direct");
 
-    // 2. Defensive abilities (defender's own + node grants + manual extras)
-    const threats = new Map(); // ability id -> source
-    if (D) for (const [id] of D.a) if (db.abilities[id] && db.abilities[id].def) threats.set(id, D.n);
-    for (const n of nodes) for (const id of n._grants) if (!threats.has(id)) threats.set(id, n.name);
-    for (const name of fight.grants || []) { const id = abilityId(name); if (id != null && !threats.has(id)) threats.set(id, "node"); }
-    for (const [id, src] of threats) {
-      if (ai.xa.has(id)) {
-        const nm = abilityName(id);
-        const label = src === D?.n ? `Counters ${D.n}'s ${nm}` : src === nm || src === "node" ? `Counters node ${nm}` : `Counters ${nm} (${src} node)`;
-        add(BIG_COUNTERS.has(nm) ? W.abilityCounterBig : W.abilityCounter, label, "ability");
-      }
+    // 2. The defender's own defensive abilities. Node grants are scored per node in step 6.
+    const defThreats = new Set();
+    if (D) for (const [id] of D.a) if (db.abilities[id] && db.abilities[id].def) defThreats.add(id);
+    let abPts = 0; const abNames = [];
+    for (const id of defThreats) {
+      if (!ai.xa.has(id)) continue;
+      const nm = abilityName(id);
+      abPts += counterValue(nm);
+      abNames.push(nm);
     }
+    if (abPts) add(Math.min(W.abilityCounterCap, abPts), `Counters ${D.n}'s ${abNames.join(", ")}`, "ability");
 
     // 3. Immunity to what the defender/node inflicts
     const incoming = new Map(); // immBase -> label
@@ -209,15 +214,29 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       if (rx) add(-Math.min(W.reactCap, rx), `${D.n} reacts to ${rxNames.join(", ")}`, "react");
     }
 
-    // 6. Nodes: tags, wants, punishes
-    for (const n of nodes) {
-      const tag = n._tags.find((t) => ai.tags.has(t));
-      if (tag) add(W.nodeTag, `mcoc.gg tags for ${n.name}`, "node");
+    // 6. Nodes. Each node is one problem to solve, so its credit is capped as a
+    // whole: the tag, the best single counter to what it grants (Evade and Miss
+    // are the same problem), and the abilities it calls for.
+    const groups = nodes.map((n) => ({ name: n.name, tags: n._tags, grants: n._grants, wants: n._wants, punishes: n._punishes }));
+    const extra = (fight.grants || []).map(abilityId).filter((id) => id != null);
+    if (extra.length) groups.push({ name: "Defender gains", tags: [], grants: extra, wants: [], punishes: [] });
+    for (const g of groups) {
+      let pts = 0; const parts = [];
+      if (g.tags.some((t) => ai.tags.has(t))) { pts += W.nodeTag; parts.push("mcoc.gg tags for it"); }
+      let best = 0; const countered = [];
+      for (const id of g.grants) {
+        if (defThreats.has(id) || !ai.xa.has(id)) continue; // already credited against the defender
+        const nm = abilityName(id);
+        best = Math.max(best, counterValue(nm));
+        countered.push(nm);
+      }
+      if (best) { pts += best; parts.push(`counters ${countered.join(", ")}`); }
       let w = 0; const wn = [];
-      for (const id of n._wants) if (ai.abil.has(id)) { w += W.nodeWant; wn.push(abilityName(id)); }
-      if (w) add(Math.min(W.nodeWantCap, w), `Brings ${wn.join(", ")} for ${n.name}`, "node");
-      const pn = n._punishes.filter((id) => ai.abil.has(id)).map(abilityName);
-      if (pn.length) add(-W.nodePunish * pn.length, `${n.name} shuts down your ${pn.join(", ")}`, "node");
+      for (const id of g.wants) if (ai.abil.has(id)) { w += W.nodeWant; wn.push(abilityName(id)); }
+      if (w) { pts += Math.min(W.nodeWantCap, w); parts.push(`brings ${wn.join(", ")}`); }
+      if (pts) add(Math.min(W.nodeCap, pts), `${g.name}: ${parts.join("; ")}`, "node");
+      const pn = g.punishes.filter((id) => ai.abil.has(id)).map(abilityName);
+      if (pn.length) add(-W.nodePunish * pn.length, `${g.name} shuts down your ${pn.join(", ")}`, "node");
     }
 
     // 7. Class
@@ -253,48 +272,89 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   }
 
   // Pick the best team (default 3) to cover every fight on a path.
+  //
+  // Team score = sum over fights of credit(best member's score), where credit
+  // caps each fight at fightCap and penalises anything under fightFloor, so one
+  // weak fight costs more than a huge score elsewhere earns. The search is a
+  // branch and bound over the candidate pool that keeps only the best `limit`
+  // teams, so large team sizes stay fast and memory stays flat.
   function planPath(roster, fights, opts = {}) {
     const teamSize = opts.teamSize || 3;
+    const keep = opts.limit || 6;
     const locked = new Set((opts.locked || []).map((n) => findChampion(n)?.id).filter(Boolean));
     const excluded = new Set((opts.excluded || []).map((n) => findChampion(n)?.id).filter(Boolean));
     const entries = rosterEntries(roster).filter((e) => !excluded.has(e.champ.id));
     const valid = fights.filter((f) => f.defender || (f.nodes && f.nodes.length) || (f.grants && f.grants.length));
-    if (!valid.length || !entries.length) return { teams: [], matrix: [] };
+    if (!valid.length || !entries.length) return { teams: [], fights: valid, entries, matrix: [] };
 
-    const matrix = entries.map((e) => valid.map((f) => scoreAttack(e.champ, f, { ...opts, rosterEntry: e })));
-    // Candidate pool: top 14 per fight + locked.
+    const resolved = valid.map((f) => ({ ...f, nodes: (f.nodes || []).map(resolveNode).filter(Boolean) }));
+    const matrix = entries.map((e) => resolved.map((f) => scoreAttack(e.champ, f, { ...opts, rosterEntry: e })));
+    const F = valid.length;
+    const credit = (s) => Math.min(s, W.fightCap) - Math.max(0, W.fightFloor - s);
+    const C = matrix.map((row) => row.map((r) => credit(r.score)));
+
+    // Candidate pool: top 14 per fight + locked. If that leaves too few to fill
+    // the team, fall back to the whole roster.
     const pool = new Set();
-    valid.forEach((_, j) => {
+    for (let j = 0; j < F; j++) {
       entries.map((e, i) => [i, matrix[i][j].score]).sort((a, b) => b[1] - a[1]).slice(0, 14).forEach(([i]) => pool.add(i));
-    });
-    entries.forEach((e, i) => { if (locked.has(e.champ.id)) pool.add(i); });
-    const cand = [...pool];
-    const lockedIdx = cand.filter((i) => locked.has(entries[i].champ.id));
-    const free = cand.filter((i) => !locked.has(entries[i].champ.id));
-    const need = Math.max(0, teamSize - lockedIdx.length);
+    }
+    const isLocked = (i) => locked.has(entries[i].champ.id);
+    const lockedIdx = entries.map((_, i) => i).filter(isLocked).slice(0, teamSize);
+    let free = [...pool].filter((i) => !isLocked(i));
+    if (free.length < teamSize - lockedIdx.length) free = entries.map((_, i) => i).filter((i) => !isLocked(i));
+    const need = Math.min(Math.max(0, teamSize - lockedIdx.length), free.length);
 
-    const teams = [];
-    const evalTeam = (idxs) => {
-      let total = 0; const assign = [];
-      valid.forEach((_, j) => {
+    // Strongest overall candidates first, so good teams are found early and prune more.
+    const total = (i) => C[i].reduce((a, b) => a + b, 0);
+    free.sort((a, b) => total(b) - total(a));
+
+    // suf[k][j] = best credit any of free[k..] gets on fight j.
+    const suf = Array.from({ length: free.length + 1 }, () => new Array(F).fill(-Infinity));
+    for (let k = free.length - 1; k >= 0; k--) for (let j = 0; j < F; j++) suf[k][j] = Math.max(suf[k + 1][j], C[free[k]][j]);
+
+    const top = []; // best `keep` teams, best first
+    const better = (a, b) => a.score - b.score || a.weakest - b.weakest;
+    const record = (idxs, sum) => {
+      const assign = [];
+      for (let j = 0; j < F; j++) {
         let best = idxs[0];
         for (const i of idxs) if (matrix[i][j].score > matrix[best][j].score) best = i;
-        const s = matrix[best][j].score;
-        // One weak fight costs more than a huge score elsewhere earns:
-        // credit is capped per fight, and anything below the floor is penalised.
-        total += Math.min(s, W.fightCap) - Math.max(0, W.fightFloor - s);
         assign.push({ fight: j, index: best, result: matrix[best][j] });
-      });
-      const weakest = Math.min(...assign.map((a) => a.result.score));
-      teams.push({ score: Math.round(total * 10) / 10, weakest, members: idxs.map((i) => entries[i]), assign });
+      }
+      const team = { score: Math.round(sum * 10) / 10, weakest: Math.min(...assign.map((a) => a.result.score)), members: idxs.map((i) => entries[i]), assign };
+      if (top.length >= keep && better(team, top[top.length - 1]) <= 0) return;
+      let at = top.findIndex((t) => better(team, t) > 0);
+      if (at < 0) at = top.length;
+      top.splice(at, 0, team);
+      if (top.length > keep) top.pop();
     };
-    const combo = (start, chosen) => {
-      if (chosen.length === need) { evalTeam([...lockedIdx, ...chosen]); return; }
-      for (let k = start; k < free.length; k++) combo(k + 1, [...chosen, free[k]]);
+
+    const start = new Array(F).fill(-Infinity);
+    for (const i of lockedIdx) for (let j = 0; j < F; j++) start[j] = Math.max(start[j], C[i][j]);
+    const sum = (arr) => arr.reduce((a, b) => a + b, 0);
+
+    const search = (from, chosen, cur) => {
+      if (chosen.length === need) { record([...lockedIdx, ...chosen], sum(cur)); return; }
+      const left = need - chosen.length;
+      for (let k = from; k <= free.length - left; k++) {
+        // Upper bound: every fight gets the best credit still available. It only
+        // shrinks as k grows, so once it can't beat the worst kept team, stop.
+        if (top.length >= keep) {
+          let bound = 0;
+          for (let j = 0; j < F; j++) bound += Math.max(cur[j], suf[k][j]);
+          if (bound < top[top.length - 1].score - 1e-9) break;
+        }
+        const i = free[k];
+        const next = new Array(F);
+        for (let j = 0; j < F; j++) next[j] = Math.max(cur[j], C[i][j]);
+        chosen.push(i);
+        search(k + 1, chosen, next);
+        chosen.pop();
+      }
     };
-    if (need === 0) evalTeam(lockedIdx.slice(0, teamSize)); else combo(0, []);
-    teams.sort((a, b) => b.score - a.score || b.weakest - a.weakest);
-    return { teams: teams.slice(0, opts.limit || 6), fights: valid, entries, matrix };
+    if (need === 0) { if (lockedIdx.length) record(lockedIdx, sum(start)); } else search(0, [], start);
+    return { teams: top, fights: valid, entries, matrix };
   }
 
   // ---------------- defense ----------------

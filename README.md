@@ -33,17 +33,19 @@ Weights are in `WEIGHTS` in `src/engine.js`.
 | Signal | Points |
 |---|---|
 | Listed counter on mcoc.gg | +30 |
-| Counters a defender or node ability (Evade, Unstoppable, Auto-Block, ...) | +8 / +12 |
+| Counters a defender ability (Evade, Unstoppable, Auto-Block, ...) | +8 / +12 each, up to +24 |
 | Immune to what the defender or node inflicts | up to +14 |
 | Defender immune to your damage effects | up to −10 |
 | Defender punishes an effect you use | −6 each |
-| Tagged for the node on mcoc.gg | +14 |
-| Has an ability the node calls for | +6 each |
+| Per node: tagged on mcoc.gg (+14), best counter to what it grants (+8 / +12), abilities it calls for (+6 each) | up to +18 per node |
+| Node shuts down an ability you have | −6 each |
 | Class advantage | ±5 |
 | Attacker tactic | +8 |
 | R5 / ascension | +6 / +2 per level |
 
-The path planner caps each fight at 50 and penalizes anything under 25.
+A node counts as one problem: countering both Evade and Miss on an Evade / Miss node is worth the same as countering one, and a node ability the defender already has isn't credited twice.
+
+The path planner caps each fight at 50 and penalizes anything under 25. It searches every team from the top candidates for each fight, skipping teams that can't beat the ones it already has, so team size 5 on a long path is still fast.
 
 Defenders score on:
 - being on mcoc.gg's war defender list
