@@ -750,5 +750,21 @@ import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_T
     show(current());
   }
 
+  // ---------- offline install (hosted page only) ----------
+  function offline() {
+    if (window.__AW__ || !("serviceWorker" in navigator) || !window.isSecureContext) return;
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register("./sw.js").catch(() => { /* no offline copy; the page still works online */ });
+    // A new deploy's worker takes over straight away; the open page keeps its
+    // old copy until reloaded. Your roster and path are saved, so reloading is safe.
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController) $("updateBar").hidden = false; });
+    $("updateReload").addEventListener("click", () => location.reload());
+    let prompt = null;
+    window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); prompt = e; $("installBtn").hidden = false; });
+    window.addEventListener("appinstalled", () => { $("installBtn").hidden = true; });
+    $("installBtn").addEventListener("click", async () => { if (!prompt) return; prompt.prompt(); await prompt.userChoice.catch(() => null); prompt = null; $("installBtn").hidden = true; });
+  }
+
   start();
+  offline();
 }

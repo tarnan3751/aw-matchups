@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AW Matchups</title>
+<meta name="description" content="Alliance War matchup picker for Marvel Contest of Champions">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131619">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23131619'/%3E%3Cpath d='M148 364 L238 300 L206 204 L352 150' fill='none' stroke='%23ff4a3d' stroke-width='28' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cg fill='%23131619' stroke='%23eef1f3' stroke-width='14'%3E%3Ccircle cx='148' cy='364' r='30'/%3E%3Ccircle cx='238' cy='300' r='30'/%3E%3Ccircle cx='206' cy='204' r='30'/%3E%3C/g%3E%3Ccircle cx='352' cy='150' r='50' fill='%23ff4a3d' stroke='%23eef1f3' stroke-width='14'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest" data-hosted>
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" data-hosted>
+<meta name="apple-mobile-web-app-title" content="AW Matchups">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -39,6 +46,9 @@ a{color:inherit}
 header{padding-block:20px 0}
 .top{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .brand{display:flex;align-items:center;gap:12px}
+#installBtn{margin-left:auto}
+.updbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:8px 8px 8px 14px;border-radius:12px;background:var(--soft);border:1px solid var(--line);font-size:14px}
+.updbar[hidden],#installBtn[hidden]{display:none}
 .mark{width:34px;height:34px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;font:800 13px "Inter Tight",sans-serif;letter-spacing:-.02em;flex:none}
 .meta{color:var(--muted);font-size:13px;margin:2px 0 0}
 nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin-top:16px;border-bottom:1px solid var(--line)}
@@ -310,7 +320,9 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:12.5px
         <p class="meta" id="meta">Loading champion data…</p>
       </div>
     </div>
+    <button class="btn small ghost push" id="installBtn" type="button" hidden>Install app</button>
   </div>
+  <div class="updbar" id="updateBar" role="status" hidden><span>An update is ready (new data or fixes).</span><button class="btn small primary" id="updateReload" type="button">Reload</button></div>
   <nav aria-label="Sections">
     <a href="#attack" data-tab="attack">Attack</a>
     <a href="#defense" data-tab="defense">Defense</a>

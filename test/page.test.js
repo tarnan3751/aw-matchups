@@ -15,7 +15,7 @@ try { ({ chromium } = createRequire(import.meta.url)("playwright")); } catch { /
 const skip = chromium ? false : "Playwright isn't installed";
 
 let server, base, browser;
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".webp": "image/webp", ".svg": "image/svg+xml", ".png": "image/png" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".webp": "image/webp", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
 
 before(async () => {
   if (skip) return;
@@ -113,4 +113,28 @@ test("adding champions to the roster and seeing where an effect comes from", { s
   assert.ok((await p.innerText(".why-src")).length > 20);
   assert.deepEqual(p.errors, []);
   await p.context().close();
+});
+
+test("installs an offline copy: after the first visit the page works with no network", { skip }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  await p.goto(base + "#attack");
+  await p.waitForSelector(".view.on");
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  const manifest = await p.evaluate(() => fetch(document.querySelector('link[rel="manifest"]').href).then((r) => r.json()));
+  assert.equal(manifest.display, "standalone");
+  await ctx.setOffline(true);
+  for (const tab of ["roster", "lookup"]) {
+    await p.goto(base + "#" + tab);
+    await p.reload();
+    await p.waitForSelector(".view.on");
+    await p.waitForTimeout(400);
+  }
+  assert.match(await p.textContent("#meta"), /champions/);
+  const portraits = await p.evaluate(() => [...document.images].filter((i) => i.src.includes("/portraits/")).map((i) => i.complete && i.naturalWidth > 0));
+  assert.ok(portraits.length > 0 && portraits.every(Boolean), "portraits load from the offline copy");
+  assert.deepEqual(errors, []);
+  await ctx.close();
 });

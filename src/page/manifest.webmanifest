@@ -1,0 +1,16 @@
+{
+  "name": "AW Matchups",
+  "short_name": "AW Matchups",
+  "description": "Alliance War matchup picker for Marvel Contest of Champions",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#131619",
+  "theme_color": "#131619",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

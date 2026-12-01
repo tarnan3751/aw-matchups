@@ -15,7 +15,9 @@ npm run build    # data/champions.json -> web/ and dist/aw-matchups.html
 npm test
 ```
 
-`dist/aw-matchups.html` is a single file that works offline. `web/` is the same page with its data split out, for static hosting.
+`dist/aw-matchups.html` is a single file that works offline (no portraits or ability text). `web/` is the same page with its data split out, for static hosting.
+
+**Install it / use it offline.** The hosted page keeps an offline copy of itself, its data and every portrait and icon (about 6 MB) after the first visit, so it works in war with no signal. On Android or desktop Chrome, use "Install app" in the header (or the browser menu); on iPhone, Share → Add to Home Screen. When a new version is deployed it's downloaded in the background and a bar offers to reload; your roster and path are kept. `scripts/build-page.mjs` writes `web/sw.js` with a hash of every file, so each deploy replaces the old copy.
 
 ## CLI
 
