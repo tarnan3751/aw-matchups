@@ -617,6 +617,14 @@ test("champion records keep each field's shape (no key collisions)", () => {
   assert.ok(d.stats[0].value > 0 && d.stats[0].rank);
 });
 
+test("benchmark: without the listed-counter bonus, the scoring still finds mcoc.gg's counters", async () => {
+  const { benchmark } = await import("../scripts/calibrate.mjs");
+  const r = benchmark(eng.weights);
+  // Calibrated at AUC 0.87 / 31% in the top 10 (scripts/calibrate.mjs); guard against regressions.
+  assert.ok(r.auc >= 0.86, `AUC ${r.auc.toFixed(3)}`);
+  assert.ok(r.top10 >= 0.29, `top 10 ${(r.top10 * 100).toFixed(1)}%`);
+});
+
 test("describe groups abilities by buff/debuff/passive", () => {
   const d = eng.describe("Hit-Monkey");
   assert.ok(d.abilities.debuffs.includes("Bleed"));

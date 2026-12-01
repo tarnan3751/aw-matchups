@@ -27,7 +27,7 @@ export const WEIGHTS = {
   nodePunish: 6,
   nodeBuffPunish: 2,   // a node that punishes the attacker's own buffs (Power Snack): per buff...
   nodeBuffPunishCap: 8,
-  classEdge: 5,
+  classEdge: 10,        // calibrated: scripts/calibrate.mjs (5 -> 10 lifts AUC 0.84 -> 0.87 on mcoc.gg's listed counters)
   tactic: 8,
   rank5: 6,           // fallback when a champion has no prestige data
   ascLevel: 2,
