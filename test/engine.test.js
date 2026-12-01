@@ -617,6 +617,17 @@ test("champion records keep each field's shape (no key collisions)", () => {
   assert.ok(d.stats[0].value > 0 && d.stats[0].rank);
 });
 
+test("resistances: Yellowjacket's energy resistance costs energy attackers, Wiccan's physical weakness helps physical ones", () => {
+  const yj = eng.findChampion("Yellowjacket"), wiccan = eng.findChampion("Wiccan");
+  const energy = eng.findChampion("Human Torch"), phys = eng.findChampion("Hercules");
+  const r = (A, D) => eng.scoreAttack(A, { defender: D }).reasons.find((x) => x.kind === "stats");
+  const vsYJ = r(energy, yj);
+  assert.ok(vsYJ && vsYJ.pts < -3 && /resists your energy hits/.test(vsYJ.text), JSON.stringify(vsYJ));
+  const vsWiccan = r(phys, wiccan);
+  assert.ok(vsWiccan && vsWiccan.pts > 1 && /weak to your physical hits/.test(vsWiccan.text), JSON.stringify(vsWiccan));
+  assert.equal(r(phys, eng.findChampion("Photon")), undefined, "Photon only resists energy");
+});
+
 test("benchmark: without the listed-counter bonus, the scoring still finds mcoc.gg's counters", async () => {
   const { benchmark } = await import("../scripts/calibrate.mjs");
   const r = benchmark(eng.weights);

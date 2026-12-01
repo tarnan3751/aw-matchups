@@ -25,6 +25,8 @@ export const WEIGHTS = {
   nodeCap: 18,         // total credit per node (tag + best ability counter + wants)
   projectile: 12,      // on a node that punishes contact: scaled by the share of basic hits that are projectiles
   nodePunish: 6,
+  resist: 6,           // defender's physical / energy resistance against the attacker's basic hit types
+  resistK: 3000,       // damage reduction from a resistance rating R: R / (|R| + resistK)
   nodeBuffPunish: 2,   // a node that punishes the attacker's own buffs (Power Snack): per buff...
   nodeBuffPunishCap: 8,
   classEdge: 10,        // calibrated: scripts/calibrate.mjs (5 -> 10 lifts AUC 0.84 -> 0.87 on mcoc.gg's listed counters)
@@ -162,6 +164,18 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     if (!c.h) return null;
     const total = c.h.reduce((a, b) => a + b, 0);
     return total ? (c.h[2] + c.h[3]) / total : null;
+  }
+
+  // The defender's resistance to the attacker's basic hits: physical and energy
+  // resistance (mcoc.gg stats) weighted by the attacker's physical / energy hit
+  // counts. Negative resistance is a weakness. Returns a damage-reduction
+  // fraction (negative = extra damage), or null when either side is unknown.
+  function resistAgainst(A, D) {
+    if (!A.h || !D || !D.ss) return null;
+    const phys = A.h[0] + A.h[2], energy = A.h[1] + A.h[3];
+    if (phys + energy === 0) return null;
+    const R = (phys * D.ss[7] + energy * D.ss[8]) / (phys + energy);
+    return R ? R / (Math.abs(R) + W.resistK) : 0;
   }
 
   // Precompute per-champion sets. buildInfo(c, noSig) leaves out what only the
@@ -646,6 +660,15 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     // 7. Class
     if (D && CLASS_BEATS[A.c] === D.c) add(W.classEdge, `Class advantage vs ${className(D.c)}`, "class");
     else if (D && CLASS_BEATS[D.c] === A.c) add(-W.classEdge, `Class disadvantage vs ${className(D.c)}`, "class");
+
+    // 7b. Damage type against the defender's resistances
+    const rf = resistAgainst(A, D);
+    if (rf) {
+      const pts = -Math.round(W.resist * rf * 10) / 10;
+      const energy = A.h[1] + A.h[3] > A.h[0] + A.h[2] ? "energy" : "physical";
+      const rating = D.ss[energy === "energy" ? 8 : 7];
+      if (Math.abs(pts) >= 0.5) add(pts, `${D.n} ${rf > 0 ? "resists" : "is weak to"} your ${energy} hits (${energy} resistance ${rating > 0 ? "+" : ""}${rating})`, "stats");
+    }
 
     // 8. Tactics
     for (const t of opts.attackerTactics || []) if (ai.tags.has(t)) add(W.tactic, `Attacker tactic ${tagName(t).replace(/^AW: /, "#")}`, "tactic");
