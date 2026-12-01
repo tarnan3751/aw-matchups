@@ -119,6 +119,18 @@ python3 scripts/fetch-season.py alliance-war-season-72
 node scripts/build-season.mjs raw/kabam-aw-season-72.json raw/wiki-node.json
 ```
 
+## Roster, ability text and sharing
+
+- **Roster:** a portrait grid with search, class filters and sorting.
+  - **Adding:** tick champions in "Add champions" and add them all at one rank and ascension.
+  - **Strength:** each champion counts by its prestige at that rank and ascension.
+  - **Awakened:** untick it for a champion you haven't awakened, and the effects only their Signature Ability gives (marked "sig" in Lookup) stop counting.
+- **Lookup:** tap any effect to see the paragraph of the champion's kit that grants it, or open the full ability text. The text comes from each champion's mcoc.gg page (`scripts/fetch-abilities.py`, then `npm run build:data`). Only the hosted page has it; the single offline file leaves it out.
+- **Sharing:**
+  - "Share path link" copies a link that opens your path: defenders, nodes, node numbers, war tier, tactics and team size, but not your roster.
+  - "Copy plan" copies the selected team's fight-by-fight picks as text for alliance chat.
+- **Page tests:** `test/page.test.js` drives the page in a headless browser when Playwright is installed, and is skipped otherwise.
+
 ## Images
 
 Champion portraits, effect icons and class icons are Kabam's art, copied from mcoc.gg into `assets/` and credited on the page. Refresh them after a data export:

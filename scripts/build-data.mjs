@@ -184,6 +184,47 @@ for (const c of raw.data_content || []) {
   });
 }
 
+// Ability text (scripts/fetch-abilities.py -> raw/abilities/<image>.json):
+// each champion's kit by section, with every ability, immunity, reaction and
+// counter tag linked to the paragraphs that grant it (mcoc.gg's *_map fields).
+// Tags granted only by the Signature Ability are marked on the champion
+// (sg abilities, sgi immunities, sgx countered abilities).
+// data/abilities.json: { champId: { s: [[title, [paragraphs]]], a: {abilityId: [[section, [paragraph]]]}, i: {...}, r: {...}, x: {...} } }
+const abilityDir = join(root, "raw", "abilities");
+const abilityText = {};
+if (existsSync(abilityDir)) {
+  const clean = (h) => String(h || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+  const isSig = (title) => /^signature ability/i.test(title || "");
+  let linked = 0;
+  for (const c of raw.data_champions) {
+    const f = join(abilityDir, `${c.image}.json`);
+    if (!c.image || !existsSync(f)) continue;
+    const sections = (JSON.parse(readFileSync(f, "utf8")).abilities || []).map((x) => [clean(x.title), (x.content || []).map(clean)]);
+    const rec = champions.find((r) => r.id === c.id);
+    const links = (ids, maps) => {
+      const out = {}, sigOnly = [];
+      (ids || []).forEach((id, k) => {
+        const m = (maps || [])[k];
+        if (!m || !m.length) return;
+        out[id] = m.map((e) => [e.t - 1, (e.c || []).map((n) => n - 1)]).filter(([sec]) => sections[sec]);
+        if (out[id].length && out[id].every(([sec]) => isSig(sections[sec][0]))) sigOnly.push(id);
+        linked++;
+      });
+      return [out, sigOnly];
+    };
+    const [a, sg] = links(c.ability, c.ability_map);
+    const [i, sgi] = links(c.immune, c.immune_map);
+    const [r] = links(c.react, c.react_map);
+    const [x, sgx] = links(c.xability, c.xability_map);
+    abilityText[c.id] = { s: sections, a, i, r, x };
+    if (sg.length) rec.sg = sg;
+    if (sgi.length) rec.sgi = sgi;
+    if (sgx.length) rec.sgx = sgx;
+  }
+  writeFileSync(join(root, "data", "abilities.json"), JSON.stringify(abilityText));
+  console.log(`Wrote data/abilities.json: ability text for ${Object.keys(abilityText).length} champions, ${linked} tags linked to their text`);
+}
+
 // Reverse index: who mcoc.gg lists as counters for each defender.
 const counteredBy = {};
 for (const c of champions) for (const target of c.xc || []) (counteredBy[target] ||= []).push(c.id);

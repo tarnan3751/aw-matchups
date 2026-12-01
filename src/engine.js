@@ -164,12 +164,16 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     return total ? (c.h[2] + c.h[3]) / total : null;
   }
 
-  // Precompute per-champion sets.
-  const info = new Map();
-  for (const c of db.champions) {
-    const abil = new Set(c.a.map((x) => x[0]));
+  // Precompute per-champion sets. buildInfo(c, noSig) leaves out what only the
+  // Signature Ability gives (c.sg: ability ids, c.sgi: immunity codes, c.sgx:
+  // countered abilities), for champions that aren't awakened.
+  function buildInfo(c, noSig) {
+    const skipA = new Set(noSig ? c.sg || [] : []), skipI = new Set(noSig ? c.sgi || [] : []), skipX = new Set(noSig ? c.sgx || [] : []);
+    const kit = c.a.filter(([id]) => !skipA.has(id));
+    const imCodes = c.im.filter((x) => !skipI.has(x));
+    const abil = new Set(kit.map((x) => x[0]));
     const fullImm = new Set(), partImm = new Set();
-    for (const im of c.im) {
+    for (const im of imCodes) {
       const rec = db.immunities[im];
       if (!rec) continue;
       (rec.q === "" ? fullImm : partImm).add(rec.base);
@@ -178,19 +182,29 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     const inflicts = new Map(); // immBase -> ability id
     const debuffBases = new Set(); // bases inflicted as debuffs (purifiable), not passives
     const otherDebuffs = [];       // debuffs with no matching immunity
-    for (const [id, type, target] of c.a) {
+    for (const [id, type, target] of kit) {
       if (target !== 2) continue;
       const imm = db.abilities[id] && db.abilities[id].imm;
       const base = imm ? (db.immunities[imm] ? db.immunities[imm].base : imm) : null;
       if (base && (isDebuffType(type) || !inflicts.has(base))) inflicts.set(base, id); // name the debuff over a passive
       if (isDebuffType(type)) { if (base) debuffBases.add(base); else otherDebuffs.push(id); }
     }
-    info.set(c.id, {
-      abil, fullImm, partImm, inflicts, debuffBases, otherDebuffs, imCodes: new Set(c.im), projectile: projectileShare(c),
-      selfBuffs: [...new Set(c.a.filter(([, type, target]) => isDebuffType(type) && target === 1).map(([id]) => id))],
-      tags: new Set(c.t), xc: new Set(c.xc || []), xa: new Set(c.xa || []), re: resolveReacts(c.re || []),
-    });
+    return {
+      abil, fullImm, partImm, inflicts, debuffBases, otherDebuffs, imCodes: new Set(imCodes), projectile: projectileShare(c),
+      selfBuffs: [...new Set(kit.filter(([, type, target]) => isDebuffType(type) && target === 1).map(([id]) => id))],
+      tags: new Set(c.t), xc: new Set(c.xc || []), xa: new Set((c.xa || []).filter((id) => !skipX.has(id))), re: resolveReacts(c.re || []),
+    };
   }
+  const info = new Map();
+  for (const c of db.champions) info.set(c.id, buildInfo(c, false));
+  const unawakenedInfo = new Map();
+  // The kit to score: without Signature Ability effects when the roster says
+  // the champion isn't awakened (awakened unless told otherwise).
+  const baseInfo = (c, entry) => {
+    if (!entry || entry.awakened !== false || !(c.sg || c.sgi || c.sgx)) return info.get(c.id);
+    if (!unawakenedInfo.has(c.id)) unawakenedInfo.set(c.id, buildInfo(c, true));
+    return unawakenedInfo.get(c.id);
+  };
 
   // How a champion copes with an effect being put on them, by mcoc.gg's own
   // immunity rules (db.immunityRules): full immunity, partial (conditional,
@@ -261,12 +275,13 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   // A champion's kit with some synergies switched on.
   const withCache = new Map();
   // A champion's kit with some synergies (sids) and attacker tactics (tacs) switched on.
-  function infoWith(id, sids, tacs) {
+  function infoWith(id, sids, tacs, unawakened) {
     sids = sids || []; tacs = tacs || [];
-    if (!sids.length && !tacs.length) return info.get(id);
-    const key = id + "|" + [...sids].sort((a, b) => a - b).join(",") + "|" + [...tacs].sort().join(",");
+    const base = unawakened ? baseInfo(byId.get(id), { awakened: false }) : info.get(id);
+    if (!sids.length && !tacs.length) return base;
+    const key = id + "|" + [...sids].sort((a, b) => a - b).join(",") + "|" + [...tacs].sort().join(",") + (unawakened ? "|u" : "");
     if (withCache.has(key)) return withCache.get(key);
-    const b = info.get(id);
+    const b = base;
     const x = { ...b, abil: new Set(b.abil), fullImm: new Set(b.fullImm), partImm: new Set(b.partImm), imCodes: new Set(b.imCodes),
       inflicts: new Map(b.inflicts), debuffBases: new Set(b.debuffBases), otherDebuffs: [...b.otherDebuffs], xa: new Set(b.xa) };
     const groups = [...sids.map((sid) => synOf.get(id).get(sid)), ...tacs.map((t) => tacticKit(t))];
@@ -465,7 +480,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   // Threats in a fight this attacker has no answer for.
   function unanswered(attacker, fight, teammates, opts = {}) {
     const A = findChampion(attacker);
-    const ai = infoWith(A.id, teammates && teammates.length ? activeSynergies(A.id, teamIds(teammates, A.id)) : [], attackTacticsFor(A.id, opts));
+    const ai = infoWith(A.id, teammates && teammates.length ? activeSynergies(A.id, teamIds(teammates, A.id)) : [], attackTacticsFor(A.id, opts), !!(opts.rosterEntry && opts.rosterEntry.awakened === false));
     return fightThreats(fight, opts).filter((t) => !t.handles(ai)).map((t) => t.label);
   }
 
@@ -500,7 +515,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     const nodes = [...(fight.nodes || []).map(resolveNode).filter(Boolean), ...defenseTacticNodes(D, opts)];
     // Synergies: given directly (synergyIds) or worked out from teammates.
     const syn = opts.synergyIds || (opts.teammates && opts.teammates.length ? activeSynergies(A.id, teamIds(opts.teammates, A.id)) : []);
-    const ai = infoWith(A.id, syn, attackTacticsFor(A.id, opts));
+    const ai = infoWith(A.id, syn, attackTacticsFor(A.id, opts), !!(opts.rosterEntry && opts.rosterEntry.awakened === false));
     const di = D ? info.get(D.id) : null;
     const reasons = [];
     let score = 0;
@@ -824,7 +839,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     const threats = resolved.map((f) => fightThreats(f, opts));
     for (const team of top) {
       const ids = new Set(team.members.map((m) => m.champ.id));
-      const kit = (id) => infoWith(id, activeSynergies(id, ids), attackTacticsFor(id, opts));
+      const kit = (id) => infoWith(id, activeSynergies(id, ids), attackTacticsFor(id, opts), team.members.find((m) => m.champ.id === id)?.awakened === false);
       // Synergies on in this team that grant something: [{ name, members, grants }]
       team.synergies = [];
       for (const m of team.members) {

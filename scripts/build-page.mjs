@@ -14,7 +14,7 @@ mkdirSync(p("web", "data"), { recursive: true });
 copyFileSync(p("src", "page", "index.html"), p("web", "index.html"));
 copyFileSync(p("src", "page", "app.js"), p("web", "app.js"));
 copyFileSync(p("src", "engine.js"), p("web", "engine.js"));
-for (const f of ["champions.json", "nodes.json", "roster.json", "season.json"]) if (existsSync(p("data", f))) copyFileSync(p("data", f), p("web", "data", f));
+for (const f of ["champions.json", "nodes.json", "roster.json", "season.json", "abilities.json"]) if (existsSync(p("data", f))) copyFileSync(p("data", f), p("web", "data", f));
 // Portraits and icons (Kabam's art via mcoc.gg) go with the hosted page only;
 // the single offline file falls back to class colours.
 if (existsSync(p("assets"))) cpSync(p("assets"), p("web", "assets"), { recursive: true });

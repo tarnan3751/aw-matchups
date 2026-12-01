@@ -596,6 +596,16 @@ test("roster strength comes from mcoc.gg prestige at rank and ascension", () => 
   assert.ok(r && r.pts < 0, six.n);
 });
 
+test("an unawakened champion loses effects only its Signature Ability gives", () => {
+  const c = db.champions.find((x) => (x.sg || []).length);
+  const ab = eng.abilityName(c.sg[0]);
+  const node = { id: "t-wants", name: "Wants it", wants: [ab] };
+  const brings = (awakened) => eng.scoreAttack(c.n, { nodes: [node] }, { rosterEntry: { name: c.n, rank: 5, asc: 0, ...(awakened ? {} : { awakened: false }) } })
+    .reasons.some((x) => x.kind === "node" && x.text.includes(ab));
+  assert.ok(brings(true), `${c.n} brings ${ab} when awakened`);
+  assert.ok(!brings(false), `${c.n} doesn't bring ${ab} unawakened`);
+});
+
 test("describe groups abilities by buff/debuff/passive", () => {
   const d = eng.describe("Hit-Monkey");
   assert.ok(d.abilities.debuffs.includes("Bleed"));
