@@ -25,6 +25,8 @@ export const WEIGHTS = {
   nodeCap: 18,         // total credit per node (tag + best ability counter + wants)
   projectile: 12,      // on a node that punishes contact: scaled by the share of basic hits that are projectiles
   nodePunish: 6,
+  nodeBuffPunish: 2,   // a node that punishes the attacker's own buffs (Power Snack): per buff...
+  nodeBuffPunishCap: 8,
   classEdge: 5,
   tactic: 8,
   rank5: 6,
@@ -143,6 +145,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     }
     info.set(c.id, {
       abil, fullImm, partImm, inflicts, debuffBases, otherDebuffs, imCodes: new Set(c.im), projectile: projectileShare(c),
+      selfBuffs: [...new Set(c.a.filter(([, type, target]) => isDebuffType(type) && target === 1).map(([id]) => id))],
       tags: new Set(c.t), xc: new Set(c.xc || []), xa: new Set(c.xa || []), re: resolveReacts(c.re || []),
     });
   }
@@ -362,6 +365,9 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       _punishes: ids(n.punishes),
       _defLikes: ids(n.defenderLikes),
       _inflictImm: ids(n.inflicts).map((id) => db.abilities[id] && db.abilities[id].imm).filter(Boolean),
+      // Passive effects on the attacker (Arrogance's Falter): immunity helps, purify doesn't.
+      _inflictPassiveImm: ids(n.inflictsPassive).map((id) => db.abilities[id] && db.abilities[id].imm).filter(Boolean),
+      _punishBuffs: !!n.punishesBuffs,
       _tags: n.counterTags || [],
       _immune: (n.immune || []).map(effectBase).filter(Boolean),
       _reacts: (n.reacts || []).map(effectBase).filter(Boolean),
@@ -397,6 +403,10 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       if (n._contact) out.push({ label: `Contact hits (${n.name})`, handles: (ai) => (ai.projectile || 0) >= 0.5 });
       if (n._tags.length || n._grants.length || n._wants.length) {
         out.push({ label: `${n.name} node`, handles: (ai) => n._tags.some((t) => ai.tags.has(t)) || n._grants.some((id) => ai.xa.has(id)) || n._wants.some((id) => ai.abil.has(id)) });
+      }
+      for (const imm of n._inflictPassiveImm) {
+        const b = db.immunities[imm]?.base || imm;
+        out.push({ label: `${immName(imm)} (${n.name})`, handles: (ai) => { const cv = coverage(ai, b, false); return cv.full || cv.partial; } });
       }
       for (const imm of n._inflictImm) {
         const b = db.immunities[imm]?.base || imm;
@@ -468,6 +478,10 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       const b = db.immunities[imm]?.base || imm;
       if (!incoming.has(b)) incoming.set(b, { base: b, src: n.name, node: true, name: immName(imm), debuff: true });
     }
+    for (const n of nodes) for (const imm of n._inflictPassiveImm) {
+      const b = db.immunities[imm]?.base || imm;
+      if (!incoming.has(b)) incoming.set(b, { base: b, src: n.name, node: true, name: immName(imm), debuff: false });
+    }
     let immPts = 0; const immHits = [], purHits = [];
     for (const inc of incoming.values()) {
       const { base, debuff } = inc;
@@ -509,25 +523,28 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     }
     // What the defender (or a node) punishes you for: specific effects, any
     // debuff, any damaging effect, or abilities like Unblockable.
-    const rxHits = []; // [name, source]
+    const rxHits = []; // [name, source, weight]
     const reacts = [];
-    if (di) reacts.push([di.re, D.n]);
-    for (const n of nodes) if (n._reacts.length) reacts.push([resolveReactBases(n._reacts), n.name]);
+    if (di) reacts.push([di.re, D.n, 1]);
+    for (const n of nodes) if (n._reacts.length) reacts.push([resolveReactBases(n._reacts), n.name, n._weight]);
     const seen = new Set();
-    const hit = (name, src) => { if (!seen.has(name)) { seen.add(name); rxHits.push([name, src]); } };
-    for (const [r, src] of reacts) {
+    let rxWeight = 1;
+    const hit = (name, src) => { if (!seen.has(name)) { seen.add(name); rxHits.push([name, src, rxWeight]); } };
+    for (const [r, src, w] of reacts) {
+      rxWeight = w;
       for (const [b, id] of ai.inflicts) if (r.bases.has(b)) hit(abilityName(id), src);
       if (r.anyDebuff && (ai.debuffBases.size || ai.otherDebuffs.length)) hit("Debuffs", src);
       if (r.damaging && [...ai.inflicts.keys()].some((b) => DAMAGE_IMMS.has(b))) hit("damaging effects", src);
       for (const id of r.abilities) if (ai.abil.has(id)) hit(abilityName(id), src);
     }
-    if (rxHits.length) add(-Math.min(W.reactCap, rxHits.length * W.react), `${from(rxHits.map((x) => x[1]))} reacts to ${rxHits.map((x) => x[0]).join(", ")}`, "react");
+    // A node's weight scales its reactions (Limber is mild); the defender's own count in full.
+    if (rxHits.length) add(-Math.round(Math.min(W.reactCap, rxHits.reduce((a, x) => a + W.react * x[2], 0)) * 10) / 10, `${from(rxHits.map((x) => x[1]))} reacts to ${rxHits.map((x) => x[0]).join(", ")}`, "react");
 
     // 6. Nodes. Each node is one problem to solve, so its credit is capped as a
     // whole: the tag, the best single counter to what it grants (Evade and Miss
     // are the same problem), and the abilities it calls for.
     // A node's weight (0.25-3, default 1) scales how much answering it matters.
-    const groups = nodes.map((n) => ({ name: n.name, tags: n._tags, grants: n._grants, wants: n._wants, punishes: n._punishes, weight: n._weight, contact: n._contact }));
+    const groups = nodes.map((n) => ({ name: n.name, tags: n._tags, grants: n._grants, wants: n._wants, punishes: n._punishes, weight: n._weight, contact: n._contact, punishBuffs: n._punishBuffs }));
     const extra = (fight.grants || []).map(abilityId).filter((id) => id != null);
     if (extra.length) groups.push({ name: "Defender gains", tags: [], grants: extra, wants: [], punishes: [], weight: 1 });
     for (const g of groups) {
@@ -549,6 +566,10 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       if (pts) add(Math.round(Math.min(W.nodeCap, pts) * g.weight * 10) / 10, `${g.name}: ${parts.join("; ")}`, "node");
       const pn = g.punishes.filter((id) => ai.abil.has(id)).map(abilityName);
       if (pn.length) add(-Math.round(W.nodePunish * pn.length * g.weight * 10) / 10, `${g.name} shuts down your ${pn.join(", ")}`, "node");
+      if (g.punishBuffs && ai.selfBuffs.length) {
+        const names = ai.selfBuffs.map(abilityName);
+        add(-Math.round(Math.min(W.nodeBuffPunishCap, W.nodeBuffPunish * names.length) * g.weight * 10) / 10, `${g.name} punishes your buffs (${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""})`, "node");
+      }
     }
 
     // 7. Class
@@ -791,8 +812,8 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   const PRESSURE_K = 5;
   const PRESSURE_POOL = 25; // attackers rescored on a node: top N vs the defender plus top N vs the node
   const pressureCache = new Map();
-  const nodeKey = (n) => JSON.stringify([n.id, n.grants, n.inflicts, n.wants, n.punishes, n.counterTags, n.immune, n.reacts, n.weight, n.contact]);
-  const affectsAttack = (n) => !!(n && (n._tags.length || n._grants.length || n._inflictImm.length || n._wants.length || n._punishes.length || n._immune.length || n._reacts.length || n._contact));
+  const nodeKey = (n) => JSON.stringify([n.id, n.grants, n.inflicts, n.inflictsPassive, n.wants, n.punishes, n.punishesBuffs, n.counterTags, n.immune, n.reacts, n.weight, n.contact]);
+  const affectsAttack = (n) => !!(n && (n._tags.length || n._grants.length || n._inflictImm.length || n._wants.length || n._punishes.length || n._immune.length || n._reacts.length || n._contact || n._inflictPassiveImm.length || n._punishBuffs));
   const topOf = (cands, fight) => cands
     .map((a) => ({ champion: a, score: scoreAttack(a, fight).score }))
     .sort((x, y) => y.score - x.score);

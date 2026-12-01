@@ -57,7 +57,8 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   }
 
   const FIGHT_WEIGHTS = [[1, "Normal"], [1.5, "Mini-boss"], [2, "Boss"]];
-  const NODE_GROUPS = [["AW nodes", (n) => n.kind === "aw"], ["Node types", (n) => n.kind === "type"], ["Your nodes", (n) => n.kind === "custom"]];
+  const NODE_GROUPS = [["War nodes", (n) => n.kind === "war"], ["AW node tags", (n) => n.kind === "aw"], ["Node types", (n) => n.kind === "type"], ["Your nodes", (n) => n.kind === "custom"]];
+  const KIND_LABEL = { war: "War node", aw: "AW node tag", custom: "Yours", type: "Node type" };
 
   function nodeOptions(withGrants = true, prompt = "+ Add node or effect") {
     const defAbilities = withGrants ? Object.entries(eng.db.abilities).filter(([, a]) => a.def).map(([, a]) => a.n).sort() : [];
@@ -286,10 +287,10 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   }
   function renderNodes() {
     const line = (label, arr) => (arr && arr.length ? `<p><b>${label}:</b> ${esc(arr.join(", "))}</p>` : "");
-    $("nodeList").innerHTML = lib.nodes.map((n) => `<div class="nodecard"><div class="row" style="justify-content:space-between"><h3>${esc(n.name)}</h3><span class="badge">${n.kind === "aw" ? "AW node" : n.kind === "custom" ? "Yours" : "Node type"}</span></div>
-      ${n.desc ? `<p>${esc(n.desc)}</p>` : ""}
+    $("nodeList").innerHTML = lib.nodes.map((n) => `<div class="nodecard"><div class="row" style="justify-content:space-between"><h3>${esc(n.name)}</h3><span class="badge">${KIND_LABEL[n.kind] || "Node type"}</span></div>
+      ${n.desc ? `<p>${esc(n.desc)}</p>` : ""}${n.source ? `<p class="src"><a href="${esc(n.source)}" target="_blank" rel="noopener">Source</a></p>` : ""}
       ${line("Handled by tag", (n.counterTags || []).map((t) => eng.tagName(t).replace(/^AW: /, "#")))}
-      ${line("Defender gains", n.grants)}${line("Inflicts", n.inflicts)}${line("Defender immune to", n.immune)}${line("Defender punishes", n.reacts)}${line("Helps", n.wants)}${line("Shuts down", n.punishes)}${line("Boosts defenders with", n.defenderLikes)}${n.contact === "punished" ? "<p><b>Punishes contact:</b> projectile attackers avoid it</p>" : ""}${n.weight && Number(n.weight) !== 1 ? `<p><b>Weight:</b> ×${esc(n.weight)}</p>` : ""}
+      ${line("Defender gains", n.grants)}${line("Inflicts", n.inflicts)}${line("Inflicts (passive)", n.inflictsPassive)}${n.punishesBuffs ? "<p><b>Punishes your buffs</b></p>" : ""}${line("Defender immune to", n.immune)}${line("Defender punishes", n.reacts)}${line("Helps", n.wants)}${line("Shuts down", n.punishes)}${line("Boosts defenders with", n.defenderLikes)}${n.contact === "punished" ? "<p><b>Punishes contact:</b> projectile attackers avoid it</p>" : ""}${n.weight && Number(n.weight) !== 1 ? `<p><b>Weight:</b> ×${esc(n.weight)}</p>` : ""}
       <div class="acts"><button class="btn small" type="button" data-act="editNode" data-id="${esc(n.id)}">Edit</button>${(S.customNodes || []).some((c) => c.id === n.id) ? `<button class="btn small" type="button" data-act="delCustom" data-id="${esc(n.id)}">${data.nodes.nodes.some((b) => b.id === n.id) ? "Revert" : "Delete"}</button>` : ""}</div></div>`).join("");
     // Season tactics: mcoc.gg's text, and what the scoring takes from it.
     const tacs = Object.entries(eng.db.tactics || {}).sort((a, b) => Number(b[0].slice(2)) - Number(a[0].slice(2)));
@@ -461,6 +462,9 @@ import { createEngine, NODE_TAGS } from "./engine.js";
       if (unknown.length) { $("nodeMsg").textContent = `Not mcoc.gg ability or effect names: ${unknown.join(", ")}. Check spelling in the Lookup tab.`; return; }
       const base = data.nodes.nodes.find((n) => n.id === node.id);
       if (base) node.kind = base.kind;
+      // Keep fields the form doesn't edit (passive effects, buff punishing, source).
+      const prior = editing ? nodeById(editing) : null;
+      if (prior) for (const k of ["inflictsPassive", "punishesBuffs", "source"]) if (prior[k] !== undefined) node[k] = prior[k];
       S.customNodes = (S.customNodes || []).filter((c) => c.id !== node.id).concat(node);
       rebuildLibrary(); fillForm(null); refresh();
       $("nodeMsg").textContent = `Saved ${name}.`;

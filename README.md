@@ -107,7 +107,20 @@ The Nodes tab lists every tactic with mcoc.gg's text and what's scored.
 
 ## Nodes and roster
 
-The library has 5 AW nodes (mcoc.gg tags) and 26 node types for common effects: buffs, Regeneration, Power Gain, Evade/Miss, Phase, Auto-Block, Unstoppable, Unblockable, Indestructible, Untouchable, Inexorable, True Accuracy, Thorns, immunity to damage over time or to all Debuffs, punishing Debuffs, stuns, power control, Heal Block, Armor Break, Degeneration or Shock on the attacker, and Incinerate or Poison on contact. Add the season's real nodes in the Nodes tab by pasting their in-game text.
+The library has:
+- **20 war nodes:** Alliance War nodes as Kabam and community sources describe them, each linked to its source. Values vary by tier and season, so check them against the game.
+  - Hazard Shift, in all 8 pairings
+  - Blood in the Water, Schadenfreude
+  - Supercharge, Improved Power Gain, Power Efficiency, Power Snack, Power Thief – Miss
+  - Limber, Arrogance, Biohazard, Particle Protector, Power of Will
+- **5 AW node tags:** mcoc.gg's own node tags.
+- **26 node types for common effects.**
+
+Not included:
+- **Power Focus and Enhanced Abilities:** they change how the defender builds power or triggers abilities in general, which doesn't change who answers them.
+- **Power Thief – Power Efficiency:** I couldn't find its effect described.
+
+Add other nodes in the Nodes tab by pasting their in-game text.
 
 `data/nodes.json` defines nodes by mcoc.gg ability name. Fields:
 - `grants`: abilities the defender gains
@@ -120,6 +133,9 @@ The library has 5 AW nodes (mcoc.gg tags) and 26 node types for common effects: 
 - `counterTags`: mcoc.gg tag ids
 - `weight`: how much answering the node matters, 0.25–3 (default 1)
 - `contact`: `"punished"` when making contact hurts the attacker (Thorns and similar); projectile hits avoid it
+- `inflictsPassive`: passive effects put on the attacker, like Arrogance's Falter. Immunity helps; purify doesn't.
+- `punishesBuffs`: the node punishes the attacker's own buffs (Power Snack): −2 per buff, up to −8
+- `source`: where the node's effect is described
 
 Nodes can also be added in the page's Nodes tab. Paste the node's in-game text there and **Fill fields from text** reads it into these fields: it finds mcoc.gg ability and effect names and sorts them by the words around them ("the Defender gains…", "inflicts … on the Attacker", "immune to…", "When the Attacker inflicts…"). Sentences it can't place are listed so you can add them by hand.
 

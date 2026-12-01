@@ -72,7 +72,7 @@ test("defense planner places distinct champions in every slot", () => {
 
 test("every ability named in nodes.json resolves (typos would be dropped silently)", () => {
   for (const n of nodes.nodes) {
-    for (const f of ["grants", "inflicts", "wants", "punishes", "defenderLikes"]) {
+    for (const f of ["grants", "inflicts", "inflictsPassive", "wants", "punishes", "defenderLikes"]) {
       for (const name of n[f] || []) assert.notEqual(eng.abilityId(name), undefined, `${n.id}.${f}: ${name}`);
     }
     for (const t of n.counterTags || []) assert.ok(db.tags[t], `${n.id}: unknown tag ${t}`);
@@ -514,6 +514,38 @@ test("new node types change scores the way their effects say", () => {
   assert.ok(eng.scoreAttack(debuffer, { nodes: ["punishes-debuffs"] }).reasons.some((x) => x.kind === "react" && /Debuffs/.test(x.text)));
   const top = eng.rankAttackers(null, { nodes: ["poison-on-contact"] })[0];
   assert.ok(top.reasons.some((x) => /projectile|Poison/.test(x.text)), top.champion.n);
+});
+
+test("war nodes carry a source and score their effects", () => {
+  const war = nodes.nodes.filter((n) => n.kind === "war");
+  assert.ok(war.length >= 15);
+  for (const n of war) assert.match(n.source || "", /^https:\/\//, n.id);
+  assert.equal(war.filter((n) => n.id.startsWith("hazard-shift-")).length, 8);
+  // Hazard Shift inflicts debuffs, so purify types apply.
+  const text = (a, f) => eng.scoreAttack(a, f).reasons.filter((x) => x.kind === "immune").map((x) => x.text).join(" ");
+  assert.match(text("Doctor Bong", { nodes: ["hazard-shift-shock-bleed"] }), /Purifies Shock, Bleed/);
+  assert.doesNotMatch(text("Kate Bishop", { nodes: ["hazard-shift-shock-bleed"] }), /Purifies/); // stun-only purify
+});
+
+test("passive effects from a node can't be purified, only resisted", () => {
+  const purifier = db.champions.find((c) => c.im.includes("P1") && !c.im.some((x) => x.startsWith("I15") || ["I45C", "T1", "I34", "I45D", "I52D"].includes(x))).n;
+  assert.doesNotMatch(eng.scoreAttack(purifier, { nodes: ["arrogance"] }).reasons.map((x) => x.text).join(" "), /Purifies[^;]*Falter/);
+  assert.ok(eng.unanswered(purifier, { nodes: ["arrogance"] }).some((g) => /Falter/.test(g)), "Falter still needs an answer");
+});
+
+test("Power Snack punishes the attacker's own buffs, capped", () => {
+  const buffs = (c) => new Set(c.a.filter(([, ty, t]) => (ty === 1 || ty === 3) && t === 1).map(([id]) => id)).size;
+  const many = db.champions.find((c) => buffs(c) >= 5);
+  const none = db.champions.find((c) => buffs(c) === 0);
+  const pen = (c) => eng.scoreAttack(c.n, { nodes: ["power-snack"] }).reasons.filter((x) => /punishes your buffs/.test(x.text)).reduce((a, x) => a + x.pts, 0);
+  assert.equal(pen(many), -eng.weights.nodeBuffPunishCap);
+  assert.equal(pen(none), 0);
+});
+
+test("a node's weight scales its reactions (Limber is half weight)", () => {
+  const stunner = db.champions.find((c) => c.a.some(([id, , t]) => db.abilities[id].n === "Stun" && t === 2)).n;
+  const rx = eng.scoreAttack(stunner, { nodes: ["limber"] }).reasons.filter((x) => x.kind === "react");
+  assert.equal(rx.reduce((a, x) => a + x.pts, 0), -eng.weights.react * 0.5);
 });
 
 test("describe groups abilities by buff/debuff/passive", () => {
