@@ -327,6 +327,7 @@ import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_T
         <dt>Countered by</dt><dd>${champList(d.counteredBy)}</dd>
         <dt>Synergies</dt><dd>${d.synergies.length ? `<ul class="syns">${d.synergies.map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.grants)} <span class="note">with</span> ${x.partners.map((n) => `<span class="${rosterEntry(champ(n)) ? "in" : ""}">${esc(n)}</span>`).join(" or ")}</li>`).join("")}</ul>` : `<span class="note">None that change matchups</span>`}</dd>
       </dl>
+      ${d.stats ? `<details class="kit"><summary>Stats at top rank</summary><table class="stats"><tbody>${d.stats.map((x) => `<tr><th>${esc(x.label)}</th><td>${x.value.toLocaleString("en-US")}</td><td class="note">${x.rank ? `#${esc(String(x.rank).replace(/^T/, ""))}${/^T/.test(x.rank) ? " (tied)" : ""} of ${eng.db.champions.length}` : ""}</td></tr>`).join("")}</tbody></table><p class="note">mcoc.gg's figures at the champion's highest rank; the rank is among all champions.</p></details>` : ""}
       ${whyPanel(c)}
       ${ABIL && ABIL[c.id] ? `<details class="kit"><summary>Full ability text</summary>${ABIL[c.id].s.map(([title, pars]) => `<h4>${esc(title)}</h4>${pars.map((x) => `<p>${esc(x)}</p>`).join("")}`).join("")}</details>`
         : ASSETS ? (ABIL ? "" : `<p class="note">Loading ability text…</p>`) : `<p class="note">Ability text is on the hosted page.</p>`}

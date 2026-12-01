@@ -1152,6 +1152,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
       style: c.t.filter((t) => /^S\d$/.test(t)).map(tagName),
       abilities: group,
       immunities: imms,
+      stats: c.ss ? ["Attack", "Health", "Critical Rating", "Critical Damage", "Armor Rating", "Block Proficiency", "Critical Resistance", "Physical Resistance", "Energy Resistance"].map((label, k) => ({ label, value: c.ss[k], rank: c.sr ? c.sr[k] : "" })) : null,
       hits: c.h ? { contactPhysical: c.h[0], contactEnergy: c.h[1], projectilePhysical: c.h[2], projectileEnergy: c.h[3] } : null,
       reacts: [...new Set([...[...i.re.bases].map(immName), ...(i.re.anyDebuff ? ["Debuffs"] : []), ...(i.re.damaging ? ["Damaging effects"] : []), ...[...i.re.abilities].map(abilityName)])],
       counters: [...i.xc].map((id) => byId.get(id)?.n).filter(Boolean),

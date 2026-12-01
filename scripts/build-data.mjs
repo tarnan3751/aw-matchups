@@ -126,6 +126,12 @@ const champions = raw.data_champions.map((c) => {
   if (c.pi_74) rec.p = [c.pi_74, c.pi_74_a1 || 0, c.pi_74_a2 || 0, c.pi_75 || 0, c.pi_75_a1 || 0, c.pi_75_a2 || 0];
   if (c.pi) rec.pm = c.pi;
   if ((c.rarity || []).length) rec.st = Math.max(...c.rarity);
+  // Stats at the champion's top rank, and each stat's rank among all champions
+  // (mcoc.gg's data_ranks, "T71" = tied 71st).
+  const STATS = ["attack", "health", "critrate", "critdamage", "armor", "block", "critresist", "physicalresist", "energyresist"];
+  if (c.attack) rec.ss = STATS.map((k) => c[k] || 0); // "ss": not "sx", which holds synergy counters
+  const ranks = (raw.data_ranks || []).find((x) => x.id === c.id);
+  if (ranks) rec.sr = STATS.map((k) => (ranks[k] ? String(ranks[k][0]) : ""));
   // Basic hits (mediums, lights, heavy; mcoc.gg has no special-attack hits) by
   // type: [Contact Physical, Contact Energy, Projectile Physical, Projectile Energy].
   const hitCount = [0, 0, 0, 0];

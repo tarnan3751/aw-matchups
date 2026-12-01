@@ -606,6 +606,17 @@ test("an unawakened champion loses effects only its Signature Ability gives", ()
   assert.ok(!brings(false), `${c.n} doesn't bring ${ab} unawakened`);
 });
 
+test("champion records keep each field's shape (no key collisions)", () => {
+  for (const c of db.champions) {
+    for (const x of c.sx || []) assert.ok(Array.isArray(x) && x.length === 2, `${c.n}: sx holds [countered ability, synergy] pairs`);
+    if (c.ss) assert.ok(c.ss.length === 9 && c.ss.every((v) => typeof v === "number"), `${c.n}: ss holds 9 stats`);
+    if (c.p) assert.equal(c.p.length, 6, `${c.n}: p holds 6 prestige values`);
+  }
+  const d = eng.describe("Hit-Monkey");
+  assert.equal(d.stats.length, 9);
+  assert.ok(d.stats[0].value > 0 && d.stats[0].rank);
+});
+
 test("describe groups abilities by buff/debuff/passive", () => {
   const d = eng.describe("Hit-Monkey");
   assert.ok(d.abilities.debuffs.includes("Bleed"));
