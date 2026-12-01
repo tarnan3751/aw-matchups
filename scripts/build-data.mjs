@@ -5,7 +5,7 @@
 // Usage: node scripts/build-data.mjs [raw/mcoc-gg-data-YYYY-MM-DD.json]
 // With no argument it picks the newest file in raw/.
 
-import { readFileSync, writeFileSync, readdirSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -60,6 +60,11 @@ const abilityImmunityFix = {
   "special 1 lock": "I26", "special 2 lock": "I26",
   "reduce aa": "I28", "reduce defensive aa": "I28",
 };
+// Effect icons copied from mcoc.gg by scripts/fetch-images.py (SVG, or PNG for heavy ones).
+const iconDir = join(root, "assets", "icons");
+for (const a of Object.values(abilities)) {
+  for (const ext of ["svg", "png"]) if (existsSync(join(iconDir, `${a.k}.${ext}`))) { a.icon = `${a.k}.${ext}`; break; }
+}
 for (const [id, a] of Object.entries(abilities)) {
   const key = a.n.toLowerCase();
   const imm = abilityImmunityFix[key] || immByName[key];
@@ -110,6 +115,7 @@ const champions = raw.data_champions.map((c) => {
     im: c.immune || [],
   };
   if (c.alias) rec.al = c.alias;
+  if (c.image && existsSync(join(root, "assets", "portraits", `${c.image}.webp`))) rec.img = c.image;
   if (c.react && c.react.length) rec.re = c.react;
   if (c.xchampion && c.xchampion.length) rec.xc = c.xchampion;
   if (c.xability && c.xability.length) rec.xa = c.xability;

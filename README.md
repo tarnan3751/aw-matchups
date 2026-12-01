@@ -96,6 +96,37 @@ Not used, on purpose:
 - `ability_map` and the other `*_map` fields: they point into each champion's ability text, which isn't part of the export.
 - `xnode`: mcoc.gg doesn't use it itself, and doesn't say what its values mean.
 
+## Season map
+
+`data/season.json` is the current Alliance War season, built from Kabam's season post. For Season 71 that's the [Alliance War Season 71](https://playcontestofchampions.com/news/alliance-war-season-71/) post.
+- **Maps:** for each tier (Easy/Normal, Intermediate, Heroic, Challenger), every node's boosts, node effects and the defenders that can be there. Heroic and Challenger have 20 player-placed slots.
+- **Bans:** banned champions per tier. These are left out of picks.
+- **Tactics:** the season's tactics.
+
+On the Attack tab, pick the war tier and type each fight's node number. The fight fills in its nodes, a mini-boss or boss weight, and the possible defenders to tap.
+
+Node effects come from three places:
+- **Hand-checked war nodes** from `data/nodes.json` where one matches.
+- **The [MCOC wiki](https://marvel-contestofchampions.fandom.com/wiki/Node)'s description,** read by a strict reader that only scores unambiguous phrasings, marked as read automatically.
+- **Nothing,** for newer nodes the wiki doesn't describe yet. Edit those in the Nodes tab to paste the in-game text.
+
+Kabam's post has a few quirks, handled and noted in the file: the Easy/Normal list isn't labelled, two of its nodes are numbered out of path order, and the Heroic list is missing its "Node 1" heading.
+
+To update for a new season:
+
+```sh
+python3 scripts/fetch-season.py alliance-war-season-72
+node scripts/build-season.mjs raw/kabam-aw-season-72.json raw/wiki-node.json
+```
+
+## Images
+
+Champion portraits, effect icons and class icons are Kabam's art, copied from mcoc.gg into `assets/` and credited on the page. Refresh them after a data export:
+- `python3 scripts/fetch-images.py` downloads them politely and shrinks portraits to 128px. It needs Pillow.
+- `node scripts/shrink-icons.mjs` turns the few very large traced SVG icons into small PNGs. It needs Playwright.
+
+The hosted page uses them. The single offline file leaves them out and shows class colours instead.
+
 ## Season tactics
 
 The Attack and Defense tabs take the season's tactics. Their sides and text come from mcoc.gg; what the scoring takes from each is in `tactics` in `data/nodes.json`, with a note on why.

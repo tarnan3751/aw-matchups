@@ -2,7 +2,7 @@
 // Builds the web page two ways:
 //   web/                     page + engine + data files side by side (what gets hosted)
 //   dist/aw-matchups.html    one self-contained file you can open offline or AirDrop to a phone
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, cpSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,7 +14,10 @@ mkdirSync(p("web", "data"), { recursive: true });
 copyFileSync(p("src", "page", "index.html"), p("web", "index.html"));
 copyFileSync(p("src", "page", "app.js"), p("web", "app.js"));
 copyFileSync(p("src", "engine.js"), p("web", "engine.js"));
-for (const f of ["champions.json", "nodes.json", "roster.json"]) copyFileSync(p("data", f), p("web", "data", f));
+for (const f of ["champions.json", "nodes.json", "roster.json", "season.json"]) if (existsSync(p("data", f))) copyFileSync(p("data", f), p("web", "data", f));
+// Portraits and icons (Kabam's art via mcoc.gg) go with the hosted page only;
+// the single offline file falls back to class colours.
+if (existsSync(p("assets"))) cpSync(p("assets"), p("web", "assets"), { recursive: true });
 
 // 2. dist/ single file
 const html = readFileSync(p("src", "page", "index.html"), "utf8");
@@ -24,6 +27,7 @@ const payload = {
   db: JSON.parse(readFileSync(p("data", "champions.json"), "utf8")),
   nodes: JSON.parse(readFileSync(p("data", "nodes.json"), "utf8")),
   roster: JSON.parse(readFileSync(p("data", "roster.json"), "utf8")),
+  season: existsSync(p("data", "season.json")) ? JSON.parse(readFileSync(p("data", "season.json"), "utf8")) : null,
 };
 const safe = (s) => s.replace(/<\/script/gi, "<\\/script");
 const inline =

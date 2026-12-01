@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createEngine } from "../src/engine.js";
+import { createEngine, seasonNodes, seasonFight, seasonBans } from "../src/engine.js";
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../data/${f}`, import.meta.url)));
 const db = load("champions.json");
@@ -520,7 +520,7 @@ test("war nodes carry a source and score their effects", () => {
   const war = nodes.nodes.filter((n) => n.kind === "war");
   assert.ok(war.length >= 15);
   for (const n of war) assert.match(n.source || "", /^https:\/\//, n.id);
-  assert.equal(war.filter((n) => n.id.startsWith("hazard-shift-")).length, 8);
+  assert.equal(war.filter((n) => n.id.startsWith("hazard-shift-")).length, 9);
   // Hazard Shift inflicts debuffs, so purify types apply.
   const text = (a, f) => eng.scoreAttack(a, f).reasons.filter((x) => x.kind === "immune").map((x) => x.text).join(" ");
   assert.match(text("Doctor Bong", { nodes: ["hazard-shift-shock-bleed"] }), /Purifies Shock, Bleed/);
@@ -546,6 +546,40 @@ test("a node's weight scales its reactions (Limber is half weight)", () => {
   const stunner = db.champions.find((c) => c.a.some(([id, , t]) => db.abilities[id].n === "Stun" && t === 2)).n;
   const rx = eng.scoreAttack(stunner, { nodes: ["limber"] }).reasons.filter((x) => x.kind === "react");
   assert.equal(rx.reduce((a, x) => a + x.pts, 0), -eng.weights.react * 0.5);
+});
+
+const season = load("season.json");
+
+test("season map has nodes 1-50 on every tier, with Heroic/Challenger player slots", () => {
+  for (const tier of ["easy-normal", "intermediate", "heroic", "challenger"]) {
+    const nums = season.maps[tier].map((e) => e.node).sort((a, b) => a - b);
+    assert.deepEqual(nums, Array.from({ length: 50 }, (_, i) => i + 1), tier);
+  }
+  // Kabam: 30 Saga defenders on Heroic/Challenger, 20 spaces for players.
+  assert.equal(season.maps.heroic.filter((e) => e.playerSlot).length, 20);
+  assert.equal(season.maps.challenger.filter((e) => e.playerSlot).length, 20);
+  for (const tier of ["easy-normal", "intermediate"]) for (const e of season.maps[tier]) assert.ok(e.defenders.length >= 1, `${tier} node ${e.node}`);
+  // Every defender named is a champion we know.
+  for (const m of Object.values(season.maps)) for (const e of m) for (const d of e.defenders) assert.ok(eng.findChampion(d) && eng.findChampion(d).n === d, d);
+});
+
+test("season fights resolve to library nodes, weights and bans", () => {
+  const lib2 = { ...nodes, nodes: [...nodes.nodes, ...seasonNodes(season)] };
+  const e2 = createEngine(db, lib2);
+  for (const tier of ["easy-normal", "challenger"]) for (let n = 1; n <= 50; n++) {
+    const f = seasonFight(season, tier, n);
+    for (const id of f.nodeIds) assert.ok(e2.resolveNode(id), `${tier} ${n}: ${id}`);
+  }
+  assert.equal(seasonFight(season, "challenger", 50).weight, 2);   // final boss
+  assert.equal(seasonFight(season, "challenger", 37).weight, 1.5); // mini-boss island
+  assert.equal(seasonFight(season, "challenger", 1).weight, 1);
+  // Hand-checked war nodes take precedence over text read from the wiki.
+  const hs = Object.values(season.nodes).find((d) => /^Hazard Shift – Shock and Bleed/.test(d.name));
+  assert.equal(hs.libraryId, "hazard-shift-shock-bleed");
+  assert.ok(seasonBans(season, "challenger").includes("Venom the Duck"));
+  assert.deepEqual(seasonBans(season, "heroic"), []);
+  const plan = e2.planPath(roster, [1, 2, 3].map((n) => { const f = seasonFight(season, "easy-normal", n); return { defender: f.defenders[0], nodes: f.nodeIds, weight: f.weight }; }), { teamSize: 3, excluded: seasonBans(season, "challenger") });
+  assert.ok(plan.teams.length > 0);
 });
 
 test("describe groups abilities by buff/debuff/passive", () => {

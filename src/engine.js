@@ -74,6 +74,46 @@ export const NODE_TAGS = new Set(["AW1", "AW2", "AW3", "AW4", "AW5"]);
 
 const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 
+// ---------------- season maps ----------------
+// data/season.json (scripts/build-season.mjs) -> library nodes and map lookups.
+const slug = (s) => String(s).toLowerCase().replace(/[–—]/g, "-").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+export const SEASON_TIERS = [["easy-normal", "Easy / Normal"], ["intermediate", "Intermediate"], ["heroic", "Heroic"], ["challenger", "Challenger"], ["expert", "Expert"], ["elite", "Elite"]];
+const NODE_FIELDS = ["grants", "inflicts", "inflictsPassive", "immune", "reacts", "punishes", "punishesBuffs", "defenderLikes", "wants", "contact", "weight"];
+
+// The season's node effects as library nodes. Effects that match a hand-checked
+// war node use that node; the rest become kind "season" nodes.
+export function seasonNodes(season) {
+  if (!season || !season.nodes) return [];
+  const out = [];
+  for (const def of Object.values(season.nodes)) {
+    if (def.libraryId) continue;
+    const node = { id: `s${season.season}-${slug(def.name)}`, name: def.name, kind: "season", desc: def.text || def.note || "", season: season.season };
+    for (const f of NODE_FIELDS) if (def[f] !== undefined) node[f] = def[f];
+    if (def.source) node.source = def.source;
+    if (def.auto) node.auto = true;
+    if (def.kind === "stat") node.stat = true;
+    if (!def.text && !def.kind && !def.immune) node.undescribed = true;
+    out.push(node);
+  }
+  return out;
+}
+
+// One node on a season map: its effects as node ids, the defenders that can be
+// there, its boosts, and a fight weight from where it is (islands and boss).
+export function seasonFight(season, tier, number) {
+  const entry = season && season.maps && (season.maps[tier] || []).find((e) => e.node === Number(number));
+  if (!entry) return null;
+  const nodeIds = entry.effects.map((name) => {
+    const def = season.nodes[name] || {};
+    return def.libraryId || `s${season.season}-${slug(name)}`;
+  });
+  const weight = entry.group === "Final Boss Node" ? 2 : entry.group ? 1.5 : 1;
+  return { node: entry.node, group: entry.group, boosts: entry.boosts, effects: entry.effects, nodeIds, defenders: entry.defenders, playerSlot: entry.playerSlot, weight };
+}
+
+// Champions banned on a tier this season.
+export const seasonBans = (season, tier) => ((season && season.bans && season.bans[tier]) || {}).banned || [];
+
 export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS) {
   const W = { ...WEIGHTS, ...weights };
   const byId = new Map(db.champions.map((c) => [c.id, c]));

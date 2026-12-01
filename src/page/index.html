@@ -88,8 +88,46 @@ input[type=checkbox]{min-height:0;width:16px;height:16px;margin:0;accent-color:v
 .chip.grant{border-style:dashed}
 .chip.mine{border-color:var(--ink);font-weight:600}
 .dot{width:9px;height:9px;border-radius:50%;flex:none;display:inline-block}
+/* portraits (class-colour ring) and icons */
+.face{width:22px;height:22px;border-radius:50%;object-fit:cover;flex:none;display:inline-block;vertical-align:middle;background:var(--soft);box-shadow:0 0 0 2px var(--ring,var(--line))}
+.r1{--ring:var(--cosmic)}.r2{--ring:var(--tech)}.r3{--ring:var(--mutant)}.r4{--ring:var(--skill)}.r5{--ring:var(--science)}.r6{--ring:var(--mystic)}.r7{--ring:var(--superior)}
+.chip .face{width:18px;height:18px;margin:-1px 0 -1px -6px;box-shadow:0 0 0 1.5px var(--ring,var(--line))}
+.pick .face{width:26px;height:26px}
+.rname .face{width:30px;height:30px}
+.slot .who .face{width:30px;height:30px}
+.rlist .face{width:28px;height:28px}
+.ci{width:14px;height:14px;vertical-align:-2px}
+/* mcoc.gg's effect icons are white glyphs: show them on a dark badge, as the game does */
+.fx{width:18px;height:18px;padding:2px;border-radius:50%;background:#2b3137;vertical-align:-4px;margin-right:4px;object-fit:contain;box-sizing:border-box}
+.fxn{white-space:nowrap}
+.nodecard h3 .fx{width:22px;height:22px;padding:3px;margin-right:7px;vertical-align:-5px}
+.chip .fx{width:16px;height:16px;margin:-1px 1px -1px -6px;vertical-align:-3px}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .fx{background:#3a424a}}
+:root[data-theme=dark] .fx{background:#3a424a}
+.defrow{display:flex;align-items:center;gap:8px}.defrow .face{width:32px;height:32px}.defrow input{flex:1}
+.fhead .mapnode{width:52px;min-height:28px;padding:0 6px;font-size:13px;text-align:center}
+.fhead .mapnode::placeholder{color:var(--faint)}
+.pool{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.poolpick{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:2px 9px 2px 3px;font-size:12.5px;max-width:100%}
+.poolpick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.poolpick:hover{border-color:var(--faint)}
+.poolpick.on{border-color:var(--ink);font-weight:600}
+.poolpick .face{width:20px;height:20px}
+.chip.auto{border-style:solid;background:var(--card)}
+.boosts{font-size:12px}
+.warnnote{color:var(--warn)}
+.lhead{display:flex;gap:16px;align-items:center}
+.hero{width:72px;height:72px;border-radius:14px;object-fit:cover;box-shadow:0 0 0 2px var(--ring,var(--line));flex:none}
+.lhead .note{margin:4px 0 0}
+/* champion picker */
+.picker{position:absolute;z-index:50;display:none;list-style:none;margin:0;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px light-dark(rgba(14,16,18,.14),rgba(0,0,0,.5));max-height:340px;overflow:auto}
+.picker li{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:7px;cursor:pointer;font-size:14px}
+.picker li .pn{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker li .face{width:28px;height:28px}
+.picker li[aria-selected=true],.picker li:hover{background:var(--soft)}
+.picker li.none{color:var(--muted);cursor:default}
 .c1{background:var(--cosmic)}.c2{background:var(--tech)}.c3{background:var(--mutant)}.c4{background:var(--skill)}.c5{background:var(--science)}.c6{background:var(--mystic)}.c7{background:var(--superior)}
-.badge{font-size:11.5px;border:1px solid var(--line);border-radius:5px;padding:0 5px;color:var(--muted);font-weight:500;white-space:nowrap;line-height:18px}
+.badge{flex:none;font-size:11.5px;border:1px solid var(--line);border-radius:5px;padding:0 5px;color:var(--muted);font-weight:500;white-space:nowrap;line-height:18px}
 /* path */
 .path{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:2px;padding:4px 2px 12px;position:relative}
 .fight{flex:0 0 min(272px,80vw);scroll-snap-align:start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;position:relative;cursor:pointer;box-shadow:var(--shadow)}
@@ -246,6 +284,7 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:12.5px
     <div class="band"><div class="wrap">
       <div class="path" id="path"></div>
       <div class="settings">
+        <label class="ctrl">War tier<select id="warTier"></select></label>
         <label class="ctrl">Team size<select id="teamSize"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
         <label class="ctrl">Attacker tactic<select id="atkTactic"></select></label>
         <label class="ctrl">Defender tactic<select id="defTactic"></select></label>
@@ -255,6 +294,8 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:12.5px
       </div>
       <div class="chips" id="pathChips" style="margin-top:10px"></div>
       <div class="chips" id="lockChips" style="margin-top:8px"></div>
+      <p class="note" id="seasonNote"></p>
+      <p class="note warnnote" id="banNote" hidden></p>
       <p class="note" id="exampleNote" hidden>Example path loaded. Replace it with the defenders and nodes on your assigned path.</p>
     </div></div>
     <div class="wrap sec">
@@ -300,7 +341,7 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:12.5px
   <section class="view" id="v-lookup">
     <div class="wrap sec">
       <div class="settings" style="margin-top:0">
-        <label class="ctrl" style="flex:1 1 280px">Champion<input id="lookupInput" list="champList" placeholder="Search any champion" autocomplete="off"></label>
+        <label class="ctrl" style="flex:1 1 280px">Champion<input id="lookupInput" data-picker="any" placeholder="Search any champion" autocomplete="off"></label>
         <button class="btn" type="button" id="lookupToPath">Add to path as defender</button>
       </div>
       <div id="lookupOut" style="margin-top:18px"></div>
@@ -311,7 +352,7 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:12.5px
     <div class="wrap sec">
       <div class="sechead"><h2 id="rosterTitle">Roster</h2><button class="btn small" type="button" id="rosterReset">Reset to saved roster</button></div>
       <div class="addrow">
-        <label class="ctrl">Add champion<input id="addName" list="champList" autocomplete="off" placeholder="Name"></label>
+        <label class="ctrl">Add champion<input id="addName" data-picker="add" autocomplete="off" placeholder="Name"></label>
         <label class="ctrl">Rank<select id="addRank"><option>5</option><option selected>4</option><option>3</option></select></label>
         <label class="ctrl">Ascension<select id="addAsc"><option value="0">None</option><option value="1">A1</option><option value="2">A2</option></select></label>
         <button class="btn primary" type="button" id="addBtn">Add</button>
@@ -330,6 +371,11 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:12.5px
       <h2>Node library</h2>
       <p class="lede">War nodes are Alliance War nodes described by Kabam and community sources (each links to its source; values vary by tier and season). AW node tags use mcoc.gg's node tags. Node types are generic effects. Add other nodes by pasting their in-game text below.</p>
       <div class="cols" id="nodeList" style="margin-top:16px"></div>
+      <details id="seasonNodes" style="margin-top:28px"><summary><span id="seasonCount">This season's nodes</span></summary>
+        <p class="lede">Every node effect on this season's maps, from Kabam's season post. Descriptions come from the MCOC wiki; effects marked as read automatically were taken from that text, so check them. Nodes without a description can be filled in with Edit.</p>
+        <label class="ctrl" style="max-width:360px;margin-top:10px">Filter<input id="seasonFilter" placeholder="Node name or effect" autocomplete="off"></label>
+        <div class="cols" id="seasonNodeList" style="margin-top:14px"></div>
+      </details>
       <h2 style="margin-top:32px">Season tactics</h2>
       <p class="lede">From mcoc.gg. Pick the season's tactics on the Attack and Defense tabs: a defense tactic is scored like a node on every defender with its tag, and an attack tactic adds its effects to attackers with its tag.</p>
       <div class="cols" id="tacticList" style="margin-top:16px"></div>
@@ -366,7 +412,7 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:12.5px
 </main>
 <datalist id="champList"></datalist>
 <datalist id="abilityList"></datalist>
-<footer class="wrap">Champion data from <a href="https://mcoc.gg">mcoc.gg</a>, a community site not affiliated with Kabam or Marvel. Scores are a guide; trust your own fights.</footer>
+<footer class="wrap">Champion data from <a href="https://mcoc.gg">mcoc.gg</a>, a community site not affiliated with Kabam or Marvel. Champion portraits and effect icons are Kabam's art, copied from mcoc.gg. Season maps from <a href="https://playcontestofchampions.com/news/">Kabam's Alliance War posts</a>; node descriptions from the <a href="https://marvel-contestofchampions.fandom.com/wiki/Node">MCOC wiki</a>. Scores are a guide; trust your own fights.</footer>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

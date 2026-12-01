@@ -1,4 +1,4 @@
-import { createEngine, NODE_TAGS } from "./engine.js";
+import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_TIERS } from "./engine.js";
 
 {
   const $ = (id) => document.getElementById(id);
@@ -21,8 +21,8 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   async function getData() {
     if (window.__AW__) return window.__AW__;
     const get = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(u + " " + r.status); return r.json(); });
-    const [db, nodes, roster] = await Promise.all([get("data/champions.json"), get("data/nodes.json"), get("data/roster.json")]);
-    return { db, nodes, roster };
+    const [db, nodes, roster, season] = await Promise.all([get("data/champions.json"), get("data/nodes.json"), get("data/roster.json"), get("data/season.json").catch(() => null)]);
+    return { db, nodes, roster, season };
   }
 
   // ---------- helpers ----------
@@ -30,15 +30,54 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   const exact = (name) => { const c = champ(name); return c && c.n.toLowerCase() === String(name).trim().toLowerCase() ? c : null; };
   const rosterEntry = (c) => c && S.roster.find((r) => champ(r.name)?.id === c.id);
   const badge = (e) => (e ? `<span class="badge">R${e.rank}${e.asc ? " A" + e.asc : ""}</span>` : "");
-  const dot = (c) => (c ? `<span class="dot c${c.c}" title="${esc(eng.className(c.c))}"></span>` : "");
+  // Images (Kabam's art via mcoc.gg) ship with the hosted page; the single
+  // offline file has none and falls back to class-colour dots.
+  const ASSETS = !window.__AW__;
+  const dot = (c) => (!c ? "" : ASSETS && c.img
+    ? `<img class="face r${c.c}" src="assets/portraits/${esc(c.img)}.webp" alt="" loading="lazy" title="${esc(c.n)} · ${esc(eng.className(c.c))}">`
+    : `<span class="dot c${c.c}" title="${esc(eng.className(c.c))}"></span>`);
+  const classIcon = (c) => (!c ? "" : ASSETS
+    ? `<img class="ci" src="assets/icons/class/${esc(eng.className(c.c).toLowerCase())}.svg" alt="">`
+    : `<span class="dot c${c.c}"></span>`);
+  // Effect icon by ability name (mcoc.gg's icon for Bleed, Fury, ...).
+  const fxIcon = (name) => {
+    if (!ASSETS) return "";
+    const id = eng.abilityId(name);
+    const a = id != null && eng.db.abilities[id];
+    return a && a.icon ? `<img class="fx" src="assets/icons/${esc(a.icon)}" alt="">` : "";
+  };
+  // A node's icon: the icon of its main effect.
+  const nodeIcon = (n) => {
+    if (!n) return "";
+    const main = [n.grants, n.inflicts, n.inflictsPassive, n.immune, n.reacts, n.punishes, n.wants].find((x) => x && x.length);
+    return main ? fxIcon(main[0]) : "";
+  };
+  const fxList = (arr) => arr.map((x) => `<span class="fxn">${fxIcon(x)}${esc(x)}</span>`).join(", ");
   const tacticLabel = (t) => "#" + eng.tagName(t).replace(/^AW: /, "");
   const nodeById = (id) => lib.nodes.find((n) => n.id === id);
   const fmt = (n) => (n > 0 ? "+" : "") + Math.round(n);
 
   function rebuildLibrary() {
     const custom = S.customNodes || [];
-    const base = data.nodes.nodes.map((n) => custom.find((c) => c.id === n.id) || n);
-    lib.nodes.splice(0, lib.nodes.length, ...base, ...custom.filter((c) => !data.nodes.nodes.some((n) => n.id === c.id)));
+    const builtIn = [...data.nodes.nodes, ...seasonNodes(data.season)];
+    const base = builtIn.map((n) => custom.find((c) => c.id === n.id) || n);
+    lib.nodes.splice(0, lib.nodes.length, ...base, ...custom.filter((c) => !builtIn.some((n) => n.id === c.id)));
+  }
+
+  // ---------- season map ----------
+  const hasMap = (tier) => !!(data.season && data.season.maps && data.season.maps[tier]);
+  const banned = () => (data.season ? seasonBans(data.season, S.tier) : []);
+  // Fill a fight from its node on the season map: the node's effects, its weight
+  // (islands and bosses count more), and the defenders that can be there.
+  function applyMapNode(f) {
+    f.nodes = f.nodes.filter((id) => !(f.autoNodes || []).includes(id));
+    const sf = hasMap(S.tier) && f.mapNode ? seasonFight(data.season, S.tier, f.mapNode) : null;
+    if (!sf) { f.autoNodes = []; f.pool = []; f.playerSlot = false; f.boosts = null; return; }
+    f.autoNodes = sf.nodeIds;
+    f.nodes = [...sf.nodeIds.filter((id) => !f.nodes.includes(id)), ...f.nodes];
+    f.pool = sf.defenders; f.playerSlot = sf.playerSlot; f.boosts = sf.boosts; f.group = sf.group;
+    if (!f.weightSet) { if (sf.weight > 1) f.weight = sf.weight; else delete f.weight; }
+    if (sf.defenders.length === 1 && !f.defender) f.defender = sf.defenders[0];
   }
 
   function validFights() {
@@ -57,8 +96,8 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   }
 
   const FIGHT_WEIGHTS = [[1, "Normal"], [1.5, "Mini-boss"], [2, "Boss"]];
-  const NODE_GROUPS = [["War nodes", (n) => n.kind === "war"], ["AW node tags", (n) => n.kind === "aw"], ["Node types", (n) => n.kind === "type"], ["Your nodes", (n) => n.kind === "custom"]];
-  const KIND_LABEL = { war: "War node", aw: "AW node tag", custom: "Yours", type: "Node type" };
+  const NODE_GROUPS = [["War nodes", (n) => n.kind === "war"], ["This season's nodes", (n) => n.kind === "season" && !n.stat], ["AW node tags", (n) => n.kind === "aw"], ["Node types", (n) => n.kind === "type"], ["Your nodes", (n) => n.kind === "custom"]];
+  const KIND_LABEL = { war: "War node", season: "Season node", aw: "AW node tag", custom: "Yours", type: "Node type" };
 
   function nodeOptions(withGrants = true, prompt = "+ Add node or effect") {
     const defAbilities = withGrants ? Object.entries(eng.db.abilities).filter(([, a]) => a.def).map(([, a]) => a.n).sort() : [];
@@ -74,7 +113,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   function computePlan() {
     const fights = validFights();
     plan = fights.length
-      ? eng.planPath(S.roster, fights, { teamSize: S.teamSize, attackerTactics: S.atkTactic ? [S.atkTactic] : [], defenderTactics: S.defTactic ? [S.defTactic] : [], locked: S.locked, excluded: S.excluded, pathNodes: S.pathNodes, synergies: S.synergies, limit: 5 })
+      ? eng.planPath(S.roster, fights, { teamSize: S.teamSize, attackerTactics: S.atkTactic ? [S.atkTactic] : [], defenderTactics: S.defTactic ? [S.defTactic] : [], locked: S.locked, excluded: [...S.excluded, ...banned()], pathNodes: S.pathNodes, synergies: S.synergies, limit: 5 })
       : { teams: [], fights: [] };
     plan.valid = fights;
     if (!plan.teams[S.teamSel]) S.teamSel = 0;
@@ -92,15 +131,17 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     $("path").innerHTML = S.fights.map((f, i) => {
       const c = exact(f.defender);
       const bad = f.defender && !c;
-      const chips = f.nodes.map((id, k) => `<span class="chip">${esc(nodeById(id)?.name || id)}<button class="x" type="button" data-act="delNode" data-i="${i}" data-k="${k}" aria-label="Remove node">×</button></span>`).join("") +
+      const chips = f.nodes.map((id, k) => `<span class="chip${(f.autoNodes || []).includes(id) ? " auto" : ""}" title="${esc(nodeById(id)?.desc || "")}">${nodeIcon(nodeById(id))}${esc(nodeById(id)?.name || id)}<button class="x" type="button" data-act="delNode" data-i="${i}" data-k="${k}" aria-label="Remove node">×</button></span>`).join("") +
         f.grants.map((g, k) => `<span class="chip grant" title="Defender gains ${esc(g)}">+${esc(g)}<button class="x" type="button" data-act="delGrant" data-i="${i}" data-k="${k}" aria-label="Remove effect">×</button></span>`).join("");
       const p = pickFor(i);
       const pc = p && plan.entries[p.index].champ;
       const w = Number(f.weight) || 1;
       const gaps = p && p.gaps && p.gaps.length ? `<div class="gaps">Doesn't answer: ${p.gaps.map((g) => esc(g.label) + (g.others.length ? ` <span class="note">(${esc(g.others.join(", "))} does)</span>` : "")).join("; ")}</div>` : "";
       return `<div class="fight${i === S.sel ? " sel" : ""}${w > 1 ? " boss" : ""}" data-fight="${i}">
-        <div class="fhead"><span class="node">${i + 1}</span><select id="fw-${i}" class="fw" data-act="fightWeight" data-i="${i}" aria-label="How much fight ${i + 1} matters">${FIGHT_WEIGHTS.map(([v, l]) => `<option value="${v}"${v === w ? " selected" : ""}>${l}</option>`).join("")}</select><span class="cls">${c ? dot(c) + " " + esc(eng.className(c.c)) : ""}</span><button class="x" type="button" data-act="delFight" data-i="${i}" aria-label="Remove fight ${i + 1}">×</button></div>
-        <input id="def-${i}" list="champList" placeholder="Defender" autocomplete="off" value="${esc(f.defender)}" data-act="defender" data-i="${i}" aria-label="Defender for fight ${i + 1}"${bad ? ' aria-invalid="true" style="border-color:var(--red)"' : ""}>
+        <div class="fhead"><span class="node">${i + 1}</span>${hasMap(S.tier) ? `<input id="mn-${i}" class="mapnode" type="number" inputmode="numeric" min="1" max="50" placeholder="#" title="Node number on the map" value="${esc(f.mapNode || "")}" data-act="mapNode" data-i="${i}" aria-label="Map node for fight ${i + 1}">` : ""}<select id="fw-${i}" class="fw" data-act="fightWeight" data-i="${i}" aria-label="How much fight ${i + 1} matters">${FIGHT_WEIGHTS.map(([v, l]) => `<option value="${v}"${v === w ? " selected" : ""}>${l}</option>`).join("")}</select><span class="cls" title="${c ? esc(eng.className(c.c)) : ""}">${c ? classIcon(c) + (hasMap(S.tier) ? "" : " " + esc(eng.className(c.c))) : ""}</span><button class="x" type="button" data-act="delFight" data-i="${i}" aria-label="Remove fight ${i + 1}">×</button></div>
+        <div class="defrow">${c ? dot(c) : ""}<input id="def-${i}" data-picker="defender" role="combobox" aria-autocomplete="list" aria-expanded="false" placeholder="${f.playerSlot ? "Player-placed defender" : "Defender"}" autocomplete="off" value="${esc(f.defender)}" data-act="defender" data-i="${i}" aria-label="Defender for fight ${i + 1}"${bad ? ' aria-invalid="true" style="border-color:var(--red)"' : ""}></div>
+        ${f.pool && f.pool.length > 1 || (f.pool && f.pool.length && !c) ? `<div class="pool"><span class="note">Can be:</span>${f.pool.map((n) => { const pc2 = champ(n); return `<button type="button" class="poolpick${c && pc2 && c.id === pc2.id ? " on" : ""}" data-act="pickPool" data-i="${i}" data-n="${esc(n)}" title="${esc(n)}">${dot(pc2)}<span>${esc(n)}</span></button>`; }).join("")}</div>` : ""}
+        ${f.boosts ? `<div class="note boosts">${f.group ? esc(f.group) + " · " : ""}Champion Boost ${f.boosts.champion || 0}% · Health Boost ${f.boosts.health || 0}%${f.playerSlot ? " · a player places this defender" : ""}</div>` : ""}
         ${chips ? `<div class="chips">${chips}</div>` : ""}
         <select id="addnode-${i}" class="add" data-act="addNode" data-i="${i}" aria-label="Add a node to fight ${i + 1}">${opts}</select>
         <div class="pick">${pc ? `${dot(pc)}<b>${esc(pc.n)}</b><span class="sc">${Math.round(p.result.score)}</span>` : `<span class="note">${bad ? "Defender not found" : "Pick a defender or node"}</span>`}</div>
@@ -109,6 +150,9 @@ import { createEngine, NODE_TAGS } from "./engine.js";
       </div>`;
     }).join("") + `<button class="addfight" type="button" data-act="addFight">+ Add fight</button>`;
     $("exampleNote").hidden = !S.example;
+    const b = banned();
+    $("banNote").hidden = !b.length;
+    $("banNote").textContent = b.length ? `Banned on ${SEASON_TIERS.find(([k]) => k === S.tier)?.[1] || S.tier} this season, left out of picks: ${b.join(", ")}.` : "";
     const lock = S.locked.map((n) => `<span class="chip mine">Always bring ${esc(n)}<button class="x" type="button" data-act="unlock" data-n="${esc(n)}" aria-label="Stop locking ${esc(n)}">×</button></span>`);
     const skip = S.excluded.map((n) => `<span class="chip">Skip ${esc(n)}<button class="x" type="button" data-act="unskip" data-n="${esc(n)}" aria-label="Stop skipping ${esc(n)}">×</button></span>`);
     $("lockChips").innerHTML = lock.concat(skip).join("");
@@ -161,7 +205,8 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     const mates = S.synergies ? S.locked : [];
     const tac = { attackerTactics: S.atkTactic ? [S.atkTactic] : [], defenderTactics: S.defTactic ? [S.defTactic] : [] };
     let list = eng.rankAttackers(S.all ? null : S.roster, fight, { ...tac, teammates: mates });
-    if (!S.all) list = list.filter((x) => !S.excluded.includes(x.champion.n));
+    const ban = banned();
+    if (!S.all) list = list.filter((x) => !S.excluded.includes(x.champion.n) && !ban.includes(x.champion.n));
     list = list.slice(0, 15);
     const max = Math.max(40, ...list.map((x) => x.score));
     $("ranking").innerHTML = list.map((x) => {
@@ -182,6 +227,11 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   }
 
   function renderAttack() {
+    $("warTier").innerHTML = `<option value="">No season map</option>` + SEASON_TIERS.map(([k, l]) => `<option value="${k}"${k === S.tier ? " selected" : ""}>${esc(l)}${hasMap(k) ? "" : " (bans only)"}</option>`).join("");
+    $("warTier").closest("label").hidden = !data.season;
+    $("seasonNote").innerHTML = data.season && S.tier
+      ? `Season ${esc(data.season.season)} map${hasMap(S.tier) ? ": enter each fight's node number to fill in its nodes and possible defenders." : " has no preset defenders on this tier; bans still apply."} <a href="${esc(data.season.url)}" target="_blank" rel="noopener">Kabam's post</a>`
+      : "";
     $("teamSize").value = String(S.teamSize);
     $("atkTactic").innerHTML = tacticOptions(S.atkTactic, "attack");
     $("defTactic").innerHTML = tacticOptions(S.defTactic, "defense");
@@ -225,26 +275,26 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     const d = eng.describe(c);
     const e = rosterEntry(c);
     const list = (arr) => (arr.length ? arr.map((x) => esc(x)).join(", ") : `<span class="note">None</span>`);
+    const fx = (arr) => (arr.length ? fxList(arr) : `<span class="note">None</span>`);
     const champList = (arr) => (arr.length ? `<div class="chips">${arr.map((n) => { const cc = champ(n); return `<span class="chip${rosterEntry(cc) ? " mine" : ""}">${dot(cc)}${esc(n)}</span>`; }).join("")}</div>` : `<span class="note">None listed</span>`);
     const ab = d.abilities;
     $("lookupOut").innerHTML = `<div class="card">
-      <div class="row"><h2>${dot(c)} ${esc(c.n)}</h2>${badge(e)}${c.df ? `<span class="badge">War defender</span>` : ""}</div>
+      <div class="lhead">${ASSETS && c.img ? `<img class="hero r${c.c}" src="assets/portraits/${esc(c.img)}.webp" alt="">` : ""}<div><div class="row"><h2>${ASSETS && c.img ? "" : dot(c)}${esc(c.n)}</h2>${badge(e)}${c.df ? `<span class="badge">War defender</span>` : ""}</div><p class="note">${classIcon(c)} ${esc(d.className)}${c.d ? ` · released ${esc(c.d)}` : ""}</p></div></div>
       <dl class="kv">
-        <dt>Class</dt><dd>${esc(d.className)}${c.d ? ` · released ${esc(c.d)}` : ""}</dd>
         <dt>Basic hits</dt><dd>${d.hits ? esc(hitsText(d.hits)) : `<span class="note">Unknown</span>`}</dd>
         <dt>Style</dt><dd>${list(d.style)}</dd>
         <dt>AW tags</dt><dd>${list(d.awTags.map((t) => t.replace(/^AW: /, "#")))}</dd>
-        <dt>Buffs</dt><dd>${list(ab.buffs)}</dd>
-        <dt>Debuffs on opponent</dt><dd>${list(ab.debuffs)}</dd>
-        <dt>Passives (self)</dt><dd>${list(ab.passiveSelf)}</dd>
-        <dt>Passives on opponent</dt><dd>${list(ab.passiveOpp)}</dd>
-        <dt>Other abilities</dt><dd>${list(ab.other)}</dd>
-        <dt>Immune to</dt><dd>${list(d.immunities.full)}</dd>
+        <dt>Buffs</dt><dd>${fx(ab.buffs)}</dd>
+        <dt>Debuffs on opponent</dt><dd>${fx(ab.debuffs)}</dd>
+        <dt>Passives (self)</dt><dd>${fx(ab.passiveSelf)}</dd>
+        <dt>Passives on opponent</dt><dd>${fx(ab.passiveOpp)}</dd>
+        <dt>Other abilities</dt><dd>${fx(ab.other)}</dd>
+        <dt>Immune to</dt><dd>${fx(d.immunities.full)}</dd>
         <dt>Partly resists</dt><dd>${list(d.immunities.partial)}</dd>
         <dt>Purifies</dt><dd>${list(d.immunities.purify)}</dd>
         <dt>Punishes</dt><dd>${list(d.reacts)}</dd>
         <dt>Counters defenders</dt><dd>${champList(d.counters)}</dd>
-        <dt>Counters abilities</dt><dd>${list(d.countersAbilities)}</dd>
+        <dt>Counters abilities</dt><dd>${fx(d.countersAbilities)}</dd>
         <dt>Countered by</dt><dd>${champList(d.counteredBy)}</dd>
         <dt>Synergies</dt><dd>${d.synergies.length ? `<ul class="syns">${d.synergies.map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.grants)} <span class="note">with</span> ${x.partners.map((n) => `<span class="${rosterEntry(champ(n)) ? "in" : ""}">${esc(n)}</span>`).join(" or ")}</li>`).join("")}</ul>` : `<span class="note">None that change matchups</span>`}</dd>
       </dl></div>`;
@@ -286,12 +336,18 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     $("nf-readout").innerHTML = (found || contactLine ? `<ul style="margin:0">${found}${contactLine}</ul>` : "<p>No ability names found.</p>") + unread;
   }
   function renderNodes() {
-    const line = (label, arr) => (arr && arr.length ? `<p><b>${label}:</b> ${esc(arr.join(", "))}</p>` : "");
-    $("nodeList").innerHTML = lib.nodes.map((n) => `<div class="nodecard"><div class="row" style="justify-content:space-between"><h3>${esc(n.name)}</h3><span class="badge">${KIND_LABEL[n.kind] || "Node type"}</span></div>
-      ${n.desc ? `<p>${esc(n.desc)}</p>` : ""}${n.source ? `<p class="src"><a href="${esc(n.source)}" target="_blank" rel="noopener">Source</a></p>` : ""}
+    const line = (label, arr) => (arr && arr.length ? `<p><b>${label}:</b> ${fxList(arr)}</p>` : "");
+    const card = (n) => `<div class="nodecard"><div class="row" style="justify-content:space-between"><h3>${nodeIcon(n)}${esc(n.name)}</h3><span class="badge">${KIND_LABEL[n.kind] || "Node type"}</span></div>
+      ${n.desc ? `<p>${esc(n.desc)}</p>` : ""}${n.source ? `<p class="src"><a href="${esc(n.source)}" target="_blank" rel="noopener">Source</a>${n.auto ? " · effects read from this text automatically; check them" : ""}</p>` : ""}${n.undescribed ? `<p class="src">No description found yet. Edit it to paste the in-game text.</p>` : ""}${n.stat ? `<p class="src">Stat boost: harder fight, same answers.</p>` : ""}
       ${line("Handled by tag", (n.counterTags || []).map((t) => eng.tagName(t).replace(/^AW: /, "#")))}
       ${line("Defender gains", n.grants)}${line("Inflicts", n.inflicts)}${line("Inflicts (passive)", n.inflictsPassive)}${n.punishesBuffs ? "<p><b>Punishes your buffs</b></p>" : ""}${line("Defender immune to", n.immune)}${line("Defender punishes", n.reacts)}${line("Helps", n.wants)}${line("Shuts down", n.punishes)}${line("Boosts defenders with", n.defenderLikes)}${n.contact === "punished" ? "<p><b>Punishes contact:</b> projectile attackers avoid it</p>" : ""}${n.weight && Number(n.weight) !== 1 ? `<p><b>Weight:</b> ×${esc(n.weight)}</p>` : ""}
-      <div class="acts"><button class="btn small" type="button" data-act="editNode" data-id="${esc(n.id)}">Edit</button>${(S.customNodes || []).some((c) => c.id === n.id) ? `<button class="btn small" type="button" data-act="delCustom" data-id="${esc(n.id)}">${data.nodes.nodes.some((b) => b.id === n.id) ? "Revert" : "Delete"}</button>` : ""}</div></div>`).join("");
+      <div class="acts"><button class="btn small" type="button" data-act="editNode" data-id="${esc(n.id)}">Edit</button>${(S.customNodes || []).some((c) => c.id === n.id) ? `<button class="btn small" type="button" data-act="delCustom" data-id="${esc(n.id)}">${data.nodes.nodes.some((b) => b.id === n.id) ? "Revert" : "Delete"}</button>` : ""}</div></div>`;
+    $("nodeList").innerHTML = lib.nodes.filter((n) => n.kind !== "season").map(card).join("");
+    const q = ($("seasonFilter").value || "").toLowerCase();
+    const seasonList = lib.nodes.filter((n) => n.kind === "season" && (!q || n.name.toLowerCase().includes(q) || (n.desc || "").toLowerCase().includes(q)));
+    $("seasonCount").textContent = data.season ? `Season ${data.season.season} · ${lib.nodes.filter((n) => n.kind === "season").length} node effects` : "";
+    $("seasonNodes").hidden = !data.season;
+    $("seasonNodeList").innerHTML = seasonList.map(card).join("") || `<p class="note">No matches.</p>`;
     // Season tactics: mcoc.gg's text, and what the scoring takes from it.
     const tacs = Object.entries(eng.db.tactics || {}).sort((a, b) => Number(b[0].slice(2)) - Number(a[0].slice(2)));
     const T = lib.tactics || {};
@@ -322,6 +378,62 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     $("nodeMsg").classList.remove("ok");
   }
 
+  // ---------- champion picker ----------
+  // Suggestions with portraits under inputs marked data-picker. "add" (roster)
+  // leaves out champions you already have. Arrows and Enter choose; Escape closes.
+  const picker = { box: null, input: null, items: [], idx: -1 };
+  function pickerRender() {
+    const { box, items, idx } = picker;
+    box.innerHTML = items.length
+      ? items.map((c, k) => `<li role="option" id="pk-${k}" data-k="${k}" aria-selected="${k === idx}">${dot(c)}<span class="pn">${esc(c.n)}</span><span class="note">${esc(eng.className(c.c))}</span>${badge(rosterEntry(c))}</li>`).join("")
+      : `<li class="none">No champion matches</li>`;
+    picker.input.setAttribute("aria-activedescendant", idx >= 0 ? `pk-${idx}` : "");
+  }
+  function pickerOpen(input) {
+    const q = input.value.trim();
+    if (!q) return pickerClose();
+    let items = eng.searchChampions(q, 30);
+    if (input.dataset.picker === "add") items = items.filter((c) => !rosterEntry(c));
+    picker.input = input; picker.items = items.slice(0, 8); picker.idx = picker.items.length ? 0 : -1;
+    if (!picker.box) { picker.box = document.createElement("ul"); picker.box.className = "picker"; picker.box.setAttribute("role", "listbox"); document.body.appendChild(picker.box); }
+    const r = input.getBoundingClientRect();
+    Object.assign(picker.box.style, { left: `${r.left + window.scrollX}px`, top: `${r.bottom + window.scrollY + 4}px`, width: `${Math.max(r.width, 240)}px`, display: "block" });
+    input.setAttribute("aria-expanded", "true");
+    pickerRender();
+  }
+  function pickerClose() {
+    if (picker.box) picker.box.style.display = "none";
+    if (picker.input) picker.input.setAttribute("aria-expanded", "false");
+    picker.input = null; picker.items = []; picker.idx = -1;
+  }
+  function pickerChoose(k) {
+    const c = picker.items[k], input = picker.input;
+    if (!c || !input) return;
+    input.value = c.n;
+    pickerClose();
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function bindPicker() {
+    document.addEventListener("input", (ev) => { if (ev.target.matches("[data-picker]")) pickerOpen(ev.target); });
+    document.addEventListener("keydown", (ev) => {
+      if (!picker.input || ev.target !== picker.input) return;
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        const n = picker.items.length;
+        if (n) picker.idx = (picker.idx + (ev.key === "ArrowDown" ? 1 : n - 1)) % n;
+        pickerRender();
+      } else if (ev.key === "Enter" && picker.idx >= 0) { ev.preventDefault(); pickerChoose(picker.idx); }
+      else if (ev.key === "Escape") pickerClose();
+    });
+    document.addEventListener("mousedown", (ev) => {
+      const li = ev.target.closest(".picker li[data-k]");
+      if (li) { ev.preventDefault(); pickerChoose(Number(li.dataset.k)); }
+    });
+    document.addEventListener("focusout", (ev) => { if (ev.target === picker.input) setTimeout(pickerClose, 120); });
+    window.addEventListener("resize", pickerClose);
+    for (const el of document.querySelectorAll("[data-picker]")) { el.setAttribute("role", "combobox"); el.setAttribute("aria-autocomplete", "list"); el.setAttribute("aria-expanded", "false"); }
+  }
+
   // ---------- shell ----------
   function show(tab) {
     if (!TABS.includes(tab)) tab = "attack";
@@ -343,6 +455,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
 
   function bind() {
     window.addEventListener("hashchange", () => show(current()));
+    bindPicker();
 
     document.addEventListener("click", (ev) => {
       const t = ev.target.closest("[data-act],[data-fight],[data-team]");
@@ -358,6 +471,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
       if (act === "addFight") { S.fights.push({ defender: "", nodes: [], grants: [] }); S.sel = S.fights.length - 1; S.example = false; refresh(); setTimeout(() => { $("def-" + S.sel)?.focus(); $("def-" + S.sel)?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, 0); return; }
       if (act === "delFight") { S.fights.splice(i, 1); if (!S.fights.length) S.fights.push({ defender: "", nodes: [], grants: [] }); S.sel = Math.min(S.sel, S.fights.length - 1); S.example = false; return refresh(); }
       if (act === "delNode") { S.fights[i].nodes.splice(Number(t.dataset.k), 1); return refresh(); }
+      if (act === "pickPool") { S.fights[i].defender = t.dataset.n; S.sel = i; S.example = false; return refresh(); }
       if (act === "delGrant") { S.fights[i].grants.splice(Number(t.dataset.k), 1); return refresh(); }
       if (act === "delPathNode") { S.pathNodes.splice(Number(t.dataset.k), 1); return refresh(); }
       if (act === "lock") { const n = t.dataset.n; S.locked = [...new Set([...S.locked, n])].slice(-S.teamSize); S.excluded = S.excluded.filter((x) => x !== n); return refresh(); }
@@ -385,7 +499,25 @@ import { createEngine, NODE_TAGS } from "./engine.js";
         S.fights[i].defender = c && t.value.trim() ? c.n : t.value.trim();
         S.sel = i; S.example = false; return refresh();
       }
-      if (act === "fightWeight") { S.fights[i].weight = Number(t.value); if (S.fights[i].weight === 1) delete S.fights[i].weight; S.example = false; return refresh(); }
+      if (act === "fightWeight") { S.fights[i].weight = Number(t.value); S.fights[i].weightSet = true; if (S.fights[i].weight === 1) delete S.fights[i].weight; S.example = false; return refresh(); }
+      if (act === "mapNode") {
+        const f = S.fights[i];
+        const n = Number(t.value);
+        f.mapNode = n >= 1 && n <= 50 ? n : null;
+        if (f.pool && f.pool.length && f.pool.includes(f.defender)) f.defender = ""; // the old node's defender
+        applyMapNode(f); S.sel = i; S.example = false; return refresh();
+      }
+      if (t.id === "warTier") {
+        S.tier = t.value;
+        for (const f of S.fights) applyMapNode(f);
+        // The season's tactics, if none are picked yet.
+        if (data.season && S.tier) {
+          const tac = data.season.tactics || {};
+          if (!S.defTactic && tac.defense?.tag) S.defTactic = tac.defense.tag;
+          if (!S.atkTactic && tac.attack?.tag) S.atkTactic = tac.attack.tag;
+        }
+        return refresh();
+      }
       if (t.id === "pathNode" && t.value) { const id = t.value.replace(/^node:/, ""); if (!S.pathNodes.includes(id)) S.pathNodes.push(id); return refresh(); }
       if (act === "addNode" && t.value) {
         const [kind, val] = t.value.split(/:(.*)/s);
@@ -436,6 +568,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
         $("rosterMsg").textContent = bad.length ? `Imported ${good.length}; not found: ${bad.join(", ")}` : `Imported ${good.length}.`;
       } catch (e) { $("rosterMsg").textContent = "That isn't roster JSON: " + e.message; }
     });
+    $("seasonFilter").addEventListener("input", () => renderNodes());
     $("nodesCopy").addEventListener("click", () => copyText($("nodesJson").value, null, $("nodesJson")));
     $("nf-cancel").addEventListener("click", () => fillForm(null));
     $("nf-read").addEventListener("click", readNodeText);
@@ -484,7 +617,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     const saved = loadState();
     S = Object.assign({
       roster: clone(data.roster.champions), customNodes: [], fights: clone(EXAMPLE), example: true, sel: 0, teamSel: 0,
-      teamSize: 3, atkTactic: "", defTactic: "", all: false, pathNodes: [], synergies: true, locked: [], excluded: [], slots: ["", "", "", "", ""], defExcluded: [], lookup: "Dark Phoenix",
+      teamSize: 3, atkTactic: "", defTactic: "", all: false, pathNodes: [], synergies: true, tier: "", locked: [], excluded: [], slots: ["", "", "", "", ""], defExcluded: [], lookup: "Dark Phoenix",
     }, saved || {});
     rebuildLibrary();
     const m = data.db.meta;
