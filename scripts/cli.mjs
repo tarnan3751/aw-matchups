@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Terminal front end for the engine.
 //
-//   npm run cli -- attack "Dark Phoenix" [--node regen] [--grant Unstoppable] [--all]
+//   npm run cli -- attack "Dark Phoenix" [--node regen] [--grant Unstoppable] [--all] [--tactic AW19] [--def-tactic AW18]
 //   npm run cli -- path "Hyperion@power-gain" "Dark Phoenix" "Medusa@evade+boss" [--team 3] [--path-node stun-on-attacker]
 //     +boss / +mini on a fight makes it count double / one and a half times; --path-node applies a node to every fight;
 //     teammates' synergies count unless --no-synergies
@@ -49,7 +49,7 @@ function fightFrom(spec, extraNodes = [], grants = []) {
 switch (cmd) {
   case "attack": {
     const fight = fightFrom(args[0] || "", [...tactic("node"), ...tactic("path-node")], tactic("grant"));
-    const list = eng.rankAttackers(flags.all ? null : roster, fight, { attackerTactics: tactic("tactic") }).slice(0, Number(one("top", 10)));
+    const list = eng.rankAttackers(flags.all ? null : roster, fight, { attackerTactics: tactic("tactic"), defenderTactics: tactic("def-tactic") }).slice(0, Number(one("top", 10)));
     console.log(`vs ${fight.defender || "(node only)"}${fight.nodes.length ? " on " + fight.nodes.join(", ") : ""}`);
     if (fight.defender) console.log(`mcoc.gg counters: ${eng.describe(fight.defender).counteredBy.join(", ") || "none listed"}\n`);
     for (const r of list) console.log(`${String(Math.round(r.score)).padStart(4)}  ${r.champion.n.padEnd(30)} ${why(r)}`);
@@ -57,7 +57,7 @@ switch (cmd) {
   }
   case "path": {
     const fights = args.map((a) => fightFrom(a));
-    const plan = eng.planPath(roster, fights, { teamSize: Number(one("team", 3)), attackerTactics: tactic("tactic"), locked: tactic("lock"), excluded: tactic("skip"), pathNodes: tactic("path-node"), synergies: !flags["no-synergies"] });
+    const plan = eng.planPath(roster, fights, { teamSize: Number(one("team", 3)), attackerTactics: tactic("tactic"), defenderTactics: tactic("def-tactic"), locked: tactic("lock"), excluded: tactic("skip"), pathNodes: tactic("path-node"), synergies: !flags["no-synergies"] });
     for (const t of plan.teams) {
       console.log(`${Math.round(t.score)}  ${t.members.map((m) => m.champ.n).join(" / ")}`);
       for (const x of t.synergies || []) console.log(`      synergy ${x.name}: ${x.champion} gets ${x.grants} (with ${x.with.join(", ")})`);
@@ -82,6 +82,7 @@ switch (cmd) {
   }
   case "nodes":
     for (const n of eng.nodeLibrary.nodes) console.log(`${n.id.padEnd(26)} ${n.name}`);
+    for (const [tag, t] of Object.entries(eng.db.tactics || {})) console.log(`${tag.padEnd(26)} ${t.n} (${t.side} tactic)`);
     break;
   default:
     console.log("Commands: attack, path, defense, lookup, nodes. See the comment at the top of scripts/cli.mjs.");

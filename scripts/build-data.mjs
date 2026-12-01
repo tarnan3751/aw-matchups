@@ -149,6 +149,30 @@ for (const c of raw.data_champions) {
   });
 }
 
+// Season tactics, from mcoc.gg's content sections ("Defense: Wrath" /
+// "Attack: Forbearance" with their effect text), matched to the AW tags.
+// { AW18: { n: "Wrath", side: "defense", text: "Every 7 seconds, ..." } }
+const stripHtml = (x) => String(x || "").replace(/<\/l>/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const normName = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const editDistance = (a, b) => {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...new Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+};
+const awTags = Object.entries(tags).filter(([id, t]) => /^AW\d+$/.test(id) && /^AW: /.test(t)).map(([id, t]) => [id, t.slice(4)]);
+const tactics = {};
+for (const c of raw.data_content || []) {
+  (c.titles || []).forEach((title, i) => {
+    const m = /^(Attack|Defense):\s*(.+)$/.exec(stripHtml(title));
+    if (!m) return;
+    const name = m[2].trim();
+    const match = awTags.find(([, t]) => normName(t) === normName(name)) || awTags.find(([, t]) => editDistance(normName(t), normName(name)) <= 2);
+    if (!match || tactics[match[0]]) return;
+    tactics[match[0]] = { n: match[1], side: m[1].toLowerCase(), text: stripHtml((c.descriptions || [])[i]).replace(/\s*\|\|\s*/g, " ") };
+  });
+}
+
 // Reverse index: who mcoc.gg lists as counters for each defender.
 const counteredBy = {};
 for (const c of champions) for (const target of c.xc || []) (counteredBy[target] ||= []).push(c.id);
@@ -163,6 +187,7 @@ const out = {
     champions: champions.length,
     immunityRules: Object.keys(immunityRules).length,
     synergies: Object.keys(synergies).length,
+    tactics: Object.keys(tactics).length,
     newest: champions.reduce((a, b) => (a.d > b.d ? a : b)).n,
   },
   classes,
@@ -171,6 +196,7 @@ const out = {
   tags,
   immunityRules,
   synergies,
+  tactics,
   champions,
 };
 

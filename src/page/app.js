@@ -46,10 +46,13 @@ import { createEngine, NODE_TAGS } from "./engine.js";
       .filter((f) => f.defender || f.nodes.length || f.grants.length);
   }
 
-  function tacticOptions(sel) {
+  // Tactic menus: mcoc.gg says which tactics are attack and which defense;
+  // tactics it has no description for are offered on both sides.
+  function tacticOptions(sel, side) {
     // Any AW tag a node in the library uses is a node tag, not a tactic.
     const nodeTags = new Set([...NODE_TAGS, ...lib.nodes.flatMap((n) => n.counterTags || [])]);
-    const tags = Object.keys(eng.db.tags).filter((t) => t.startsWith("AW") && !nodeTags.has(t));
+    const known = eng.db.tactics || {};
+    const tags = Object.keys(eng.db.tags).filter((t) => t.startsWith("AW") && !nodeTags.has(t) && (!known[t] || known[t].side === side));
     return `<option value="">None</option>` + tags.map((t) => `<option value="${t}"${t === sel ? " selected" : ""}>${esc(tacticLabel(t))}</option>`).join("");
   }
 
@@ -70,7 +73,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
   function computePlan() {
     const fights = validFights();
     plan = fights.length
-      ? eng.planPath(S.roster, fights, { teamSize: S.teamSize, attackerTactics: S.atkTactic ? [S.atkTactic] : [], locked: S.locked, excluded: S.excluded, pathNodes: S.pathNodes, synergies: S.synergies, limit: 5 })
+      ? eng.planPath(S.roster, fights, { teamSize: S.teamSize, attackerTactics: S.atkTactic ? [S.atkTactic] : [], defenderTactics: S.defTactic ? [S.defTactic] : [], locked: S.locked, excluded: S.excluded, pathNodes: S.pathNodes, synergies: S.synergies, limit: 5 })
       : { teams: [], fights: [] };
     plan.valid = fights;
     if (!plan.teams[S.teamSel]) S.teamSel = 0;
@@ -155,16 +158,17 @@ import { createEngine, NODE_TAGS } from "./engine.js";
     const fight = eng.withPathNodes({ defender: c ? c.n : null, nodes: f.nodes, grants: f.grants }, S.pathNodes);
     // Synergies: count the ones each attacker gets from your "Always bring" picks.
     const mates = S.synergies ? S.locked : [];
-    let list = eng.rankAttackers(S.all ? null : S.roster, fight, { attackerTactics: S.atkTactic ? [S.atkTactic] : [], teammates: mates });
+    const tac = { attackerTactics: S.atkTactic ? [S.atkTactic] : [], defenderTactics: S.defTactic ? [S.defTactic] : [] };
+    let list = eng.rankAttackers(S.all ? null : S.roster, fight, { ...tac, teammates: mates });
     if (!S.all) list = list.filter((x) => !S.excluded.includes(x.champion.n));
     list = list.slice(0, 15);
     const max = Math.max(40, ...list.map((x) => x.score));
     $("ranking").innerHTML = list.map((x) => {
       const e = rosterEntry(x.champion);
       const w = Math.max(0, x.score) / max * 100;
-      const miss = eng.unanswered(x.champion, fight, mates);
+      const miss = eng.unanswered(x.champion, fight, mates, tac);
       const on = (x.synergies || []).filter((y) => y.grants);
-      const hints = S.synergies ? eng.synergyHints(x.champion, fight, S.roster).filter((h) => !on.some((y) => y.id === h.id)).slice(0, 2) : [];
+      const hints = S.synergies ? eng.synergyHints(x.champion, fight, S.roster, tac).filter((h) => !on.some((y) => y.id === h.id)).slice(0, 2) : [];
       const synHtml = (on.length ? `<div class="note syn">With your picks: ${esc(on.map((y) => `${y.name} (${y.grants})`).join("; "))}</div>` : "") +
         hints.map((h) => `<div class="note syn">With ${esc(h.partners.join(" or "))}: +${Math.round(h.gain)} (${esc(h.name)}: ${esc(h.grants)})</div>`).join("");
       return `<li><div class="rline"><span class="rname">${dot(x.champion)}${esc(x.champion.n)} ${badge(e)}</span><span class="score">${Math.round(x.score)}</span>
@@ -178,8 +182,8 @@ import { createEngine, NODE_TAGS } from "./engine.js";
 
   function renderAttack() {
     $("teamSize").value = String(S.teamSize);
-    $("atkTactic").innerHTML = tacticOptions(S.atkTactic);
-    $("defTactic").innerHTML = tacticOptions(S.defTactic);
+    $("atkTactic").innerHTML = tacticOptions(S.atkTactic, "attack");
+    $("defTactic").innerHTML = tacticOptions(S.defTactic, "defense");
     $("allChamps").checked = !!S.all;
     $("useSynergies").checked = !!S.synergies;
     computePlan();
@@ -190,7 +194,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
 
   // ---------- defense ----------
   function renderDefense() {
-    $("defTactic2").innerHTML = tacticOptions(S.defTactic);
+    $("defTactic2").innerHTML = tacticOptions(S.defTactic, "defense");
     $("slotCount").textContent = `${S.slots.length} node${S.slots.length === 1 ? "" : "s"}`;
     $("slotMinus").disabled = S.slots.length <= 1;
     $("slotPlus").disabled = S.slots.length >= 10;
@@ -287,6 +291,17 @@ import { createEngine, NODE_TAGS } from "./engine.js";
       ${line("Handled by tag", (n.counterTags || []).map((t) => eng.tagName(t).replace(/^AW: /, "#")))}
       ${line("Defender gains", n.grants)}${line("Inflicts", n.inflicts)}${line("Defender immune to", n.immune)}${line("Defender punishes", n.reacts)}${line("Helps", n.wants)}${line("Shuts down", n.punishes)}${line("Boosts defenders with", n.defenderLikes)}${n.contact === "punished" ? "<p><b>Punishes contact:</b> projectile attackers avoid it</p>" : ""}${n.weight && Number(n.weight) !== 1 ? `<p><b>Weight:</b> ×${esc(n.weight)}</p>` : ""}
       <div class="acts"><button class="btn small" type="button" data-act="editNode" data-id="${esc(n.id)}">Edit</button>${(S.customNodes || []).some((c) => c.id === n.id) ? `<button class="btn small" type="button" data-act="delCustom" data-id="${esc(n.id)}">${data.nodes.nodes.some((b) => b.id === n.id) ? "Revert" : "Delete"}</button>` : ""}</div></div>`).join("");
+    // Season tactics: mcoc.gg's text, and what the scoring takes from it.
+    const tacs = Object.entries(eng.db.tactics || {}).sort((a, b) => Number(b[0].slice(2)) - Number(a[0].slice(2)));
+    const T = lib.tactics || {};
+    $("tacticList").innerHTML = tacs.map(([tag, t]) => {
+      const fx = T[tag] || {};
+      const scored = t.side === "defense"
+        ? [line("Defender gains", fx.grants), line("Inflicts", fx.inflicts), line("Helps", fx.wants), line("Boosts defenders with", fx.defenderLikes)].join("")
+        : [line("Attacker gains", (fx.gains || []).filter(([, w]) => w !== "opponent").map(([a]) => a)), line("Puts on the defender", (fx.gains || []).filter(([, w]) => w === "opponent").map(([a]) => a)), line("Counters", fx.counters)].join("");
+      return `<div class="nodecard"><div class="row" style="justify-content:space-between"><h3>${esc(t.n)}</h3><span class="badge">${t.side === "defense" ? "Defense tactic" : "Attack tactic"}</span></div>
+        <p>${esc(t.text)}</p>${scored || `<p><b>Scored as:</b> the flat tactic bonus only</p>`}</div>`;
+    }).join("");
     $("nf-tag").innerHTML = `<option value="">None</option>` + Object.keys(eng.db.tags).filter((t) => t.startsWith("AW")).map((t) => `<option value="${t}">${esc(eng.tagName(t))}</option>`).join("");
     $("nodesJson").value = JSON.stringify({ nodes: lib.nodes }, null, 1);
   }
@@ -460,7 +475,7 @@ import { createEngine, NODE_TAGS } from "./engine.js";
       $("meta").textContent = "Couldn't load champion data: " + e.message;
       return;
     }
-    lib = { nodes: [] };
+    lib = { nodes: [], tactics: data.nodes.tactics || {} };
     eng = createEngine(data.db, lib);
     const saved = loadState();
     S = Object.assign({

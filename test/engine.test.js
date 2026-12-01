@@ -76,6 +76,12 @@ test("every ability named in nodes.json resolves (typos would be dropped silentl
       for (const name of n[f] || []) assert.notEqual(eng.abilityId(name), undefined, `${n.id}.${f}: ${name}`);
     }
     for (const t of n.counterTags || []) assert.ok(db.tags[t], `${n.id}: unknown tag ${t}`);
+    for (const f of ["immune", "reacts"]) for (const name of n[f] || []) assert.ok(eng.effectBase(name), `${n.id}.${f}: ${name}`);
+  }
+  for (const [tag, t] of Object.entries(nodes.tactics)) {
+    assert.ok(db.tactics[tag], `tactic ${tag} has mcoc.gg text`);
+    for (const f of ["grants", "inflicts", "wants", "defenderLikes", "counters"]) for (const name of t[f] || []) assert.notEqual(eng.abilityId(name), undefined, `${tag}.${f}: ${name}`);
+    for (const [name, who] of t.gains || []) { assert.notEqual(eng.abilityId(name), undefined, `${tag}.gains: ${name}`); assert.ok(["self", "opponent"].includes(who)); }
   }
 });
 
@@ -464,6 +470,50 @@ test("fight credit: full up to the knee, log curve above, never decreasing", () 
   // Slope 1 on both sides of the knee (smooth), and well under 1 far above it.
   assert.ok(Math.abs((credit(k + 0.01) - credit(k)) / 0.01 - 1) < 0.01);
   assert.ok(credit(80) - credit(50) > 5 && credit(80) - credit(50) < 15);
+});
+
+test("season tactics come from mcoc.gg with their side, matched to AW tags", () => {
+  assert.equal(db.tactics.AW18.n, "Wrath");
+  assert.equal(db.tactics.AW18.side, "defense");
+  assert.equal(db.tactics.AW19.side, "attack");
+  assert.equal(db.tactics.AW8.n, "House of Mirrors"); // mcoc.gg's title spells it "Mirros"
+  for (const [tag, t] of Object.entries(db.tactics)) assert.ok(db.tags[tag] && t.text.length > 20 && ["attack", "defense"].includes(t.side), tag);
+});
+
+test("a defense tactic is a node on defenders with its tag, only when it's selected", () => {
+  const tagged = (t) => db.champions.filter((c) => c.t.includes(t)).map((c) => c.n);
+  const wrathDef = tagged("AW18")[0];
+  const other = db.champions.find((c) => !c.t.includes("AW18") && c.df).n;
+  const fBy = tagged("AW19")[0]; // Forbearance attacker: counters Unstoppable
+  const on = eng.scoreAttack(fBy, { defender: wrathDef }, { defenderTactics: ["AW18"], attackerTactics: ["AW19"] });
+  assert.ok(on.reasons.some((x) => /Wrath tactic: counters Unstoppable/.test(x.text)), "Forbearance answers Wrath's Unstoppable");
+  const off = eng.scoreAttack(fBy, { defender: wrathDef }, { attackerTactics: ["AW19"] });
+  assert.ok(!off.reasons.some((x) => /Wrath tactic/.test(x.text)), "not applied unless selected");
+  const untagged = eng.scoreAttack(fBy, { defender: other }, { defenderTactics: ["AW18"], attackerTactics: ["AW19"] });
+  assert.ok(!untagged.reasons.some((x) => /Wrath tactic/.test(x.text)), "not applied to a defender without the tag");
+  // The tactic is also a threat to answer.
+  const plain = db.champions.find((c) => !c.t.includes("AW19") && !(c.xa || []).includes(eng.abilityId("Unstoppable"))).n;
+  assert.ok(eng.unanswered(plain, { defender: wrathDef }, [], { defenderTactics: ["AW18"] }).includes("Wrath tactic node"));
+  assert.ok(!eng.unanswered(fBy, { defender: wrathDef }, [], { defenderTactics: ["AW18"], attackerTactics: ["AW19"] }).includes("Wrath tactic node"));
+});
+
+test("an attack tactic only helps attackers with its tag", () => {
+  const clarity = db.champions.find((c) => c.t.includes("AW9") && !(c.xa || []).includes(eng.abilityId("Evade"))).n;
+  const noTag = db.champions.find((c) => !c.t.includes("AW9") && !(c.xa || []).includes(eng.abilityId("Evade"))).n;
+  const fight = { nodes: ["evade"] };
+  const pts = (n, o) => eng.scoreAttack(n, fight, o).reasons.filter((x) => x.kind === "node").reduce((a, x) => a + x.pts, 0);
+  assert.ok(pts(clarity, { attackerTactics: ["AW9"] }) > pts(clarity, {}), "Clarity counters Evade");
+  assert.equal(pts(noTag, { attackerTactics: ["AW9"] }), pts(noTag, {}));
+});
+
+test("new node types change scores the way their effects say", () => {
+  const bleeder = db.champions.find((c) => c.a.some(([id, , t]) => db.abilities[id].n === "Bleed" && t === 2)).n;
+  const r = eng.scoreAttack(bleeder, { nodes: ["immune-dot"] });
+  assert.ok(r.reasons.some((x) => x.kind === "wasted" && x.pts < 0), "Bleed wasted on a DOT-immune node");
+  const debuffer = db.champions.find((c) => c.a.some(([, ty, t]) => (ty === 1 || ty === 3) && t === 2)).n;
+  assert.ok(eng.scoreAttack(debuffer, { nodes: ["punishes-debuffs"] }).reasons.some((x) => x.kind === "react" && /Debuffs/.test(x.text)));
+  const top = eng.rankAttackers(null, { nodes: ["poison-on-contact"] })[0];
+  assert.ok(top.reasons.some((x) => /projectile|Poison/.test(x.text)), top.champion.n);
 });
 
 test("describe groups abilities by buff/debuff/passive", () => {

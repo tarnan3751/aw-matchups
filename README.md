@@ -20,7 +20,7 @@ npm test
 ## CLI
 
 ```sh
-npm run cli -- attack "Dark Phoenix" --node regen
+npm run cli -- attack "Dark Phoenix" --node regen --tactic AW19 --def-tactic AW18
 npm run cli -- path "Hyperion@power-gain" "Dark Phoenix" "Medusa@evade+boss" --team 3 --path-node stun-on-attacker
 npm run cli -- defense --count 5
 npm run cli -- lookup "Hit-Monkey"
@@ -41,7 +41,7 @@ Weights are in `WEIGHTS` in `src/engine.js`.
 | Node shuts down an ability you have | −6 each |
 | Node punishes contact (Thorns): share of your basic hits that are projectiles | up to +12, within the node's +18 |
 | Class advantage | ±5 |
-| Attacker tactic | +8 |
+| Attacker tactic (champion has the tag) | +8, plus the tactic's effects |
 | R5 / ascension | +6 / +2 per level |
 
 Immunity and purify follow mcoc.gg's own immunity rules (the ones its immunity filter uses), exported with the data. For each effect they say which codes count as full immunity, partial (conditional, potency or duration), or a purify that clears it. So conditional Debuff immunity and Tranquilize count as partial immunity to Bleed, a non-DOT or non-stun purify doesn't clear a Stun, and a Bleed-only purify only clears Bleed. Conditional purifies count half. Only debuffs can be purified, so a defender's passives don't count, and mcoc.gg lists no purify for Power Drain, Burn or Steal.
@@ -88,6 +88,7 @@ To refresh, paste `scripts/export-mcoc-gg.js` into the browser console on mcoc.g
 | `defensive` | on mcoc.gg's war defender list |
 | immunity filter (site code) | which immunity codes count as full, partial or purify coverage of each effect; saved as `immunity_rules_js` by the export script and parsed into `immunityRules` |
 | `tags` | `AW` tags used by a node's `counterTags` (`AW1`–`AW5` by default) are node counters; the other `AW` tags are season tactics |
+| content sections | each season tactic's side (attack or defense) and effect text, e.g. "Defense: Wrath"; matched to the `AW` tags and kept as `tactics` |
 
 Not used, on purpose:
 - Synergies with no ability, immunity or counter tagged on mcoc.gg (792 of its 1,226), including flat stat bonuses: there's nothing for the scoring to use.
@@ -95,7 +96,18 @@ Not used, on purpose:
 - `ability_map` and the other `*_map` fields: they point into each champion's ability text, which isn't part of the export.
 - `xnode`: mcoc.gg doesn't use it itself, and doesn't say what its values mean.
 
+## Season tactics
+
+The Attack and Defense tabs take the season's tactics. Their sides and text come from mcoc.gg; what the scoring takes from each is in `tactics` in `data/nodes.json`, with a note on why.
+- **Defense tactic:** scored as a node on every defender with its tag. For example, Wrath gives Unstoppable, House of Mirrors Auto-Block and Evade, and Stone Inexorable. It also shows up in "doesn't answer" when the pick has no answer to it.
+- **Attack tactic:** adds its effects to attackers with its tag. For example, Forbearance ignores Unstoppable, Clarity shuts off Auto-Block and Evade, and Water strips Inexorable. So a tactic attacker gets credit for answering the matching defense tactic, on top of the flat +8.
+- **Left out:** effects mcoc.gg has no ability name for, such as Wrath's Rage, Dinosaur's placebo buffs and Water's Splash. Enfilade and Defilade have no description on mcoc.gg, so they keep only the flat bonus.
+
+The Nodes tab lists every tactic with mcoc.gg's text and what's scored.
+
 ## Nodes and roster
+
+The library has 5 AW nodes (mcoc.gg tags) and 26 node types for common effects: buffs, Regeneration, Power Gain, Evade/Miss, Phase, Auto-Block, Unstoppable, Unblockable, Indestructible, Untouchable, Inexorable, True Accuracy, Thorns, immunity to damage over time or to all Debuffs, punishing Debuffs, stuns, power control, Heal Block, Armor Break, Degeneration or Shock on the attacker, and Incinerate or Poison on contact. Add the season's real nodes in the Nodes tab by pasting their in-game text.
 
 `data/nodes.json` defines nodes by mcoc.gg ability name. Fields:
 - `grants`: abilities the defender gains

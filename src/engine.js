@@ -215,15 +215,17 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   }
   // A champion's kit with some synergies switched on.
   const withCache = new Map();
-  function infoWith(id, sids) {
-    if (!sids || !sids.length) return info.get(id);
-    const key = id + "|" + [...sids].sort((a, b) => a - b).join(",");
+  // A champion's kit with some synergies (sids) and attacker tactics (tacs) switched on.
+  function infoWith(id, sids, tacs) {
+    sids = sids || []; tacs = tacs || [];
+    if (!sids.length && !tacs.length) return info.get(id);
+    const key = id + "|" + [...sids].sort((a, b) => a - b).join(",") + "|" + [...tacs].sort().join(",");
     if (withCache.has(key)) return withCache.get(key);
     const b = info.get(id);
     const x = { ...b, abil: new Set(b.abil), fullImm: new Set(b.fullImm), partImm: new Set(b.partImm), imCodes: new Set(b.imCodes),
       inflicts: new Map(b.inflicts), debuffBases: new Set(b.debuffBases), otherDebuffs: [...b.otherDebuffs], xa: new Set(b.xa) };
-    for (const sid of sids) {
-      const g = synOf.get(id).get(sid);
+    const groups = [...sids.map((sid) => synOf.get(id).get(sid)), ...tacs.map((t) => tacticKit(t))];
+    for (const g of groups) {
       if (!g) continue;
       for (const [aid, type, target] of g.abil) {
         x.abil.add(aid);
@@ -244,6 +246,39 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     withCache.set(key, x);
     return x;
   }
+  // ---------- season tactics ----------
+  // db.tactics: { AW18: { n, side, text } } from mcoc.gg; nodeLibrary.tactics:
+  // the scoring effects for each (defense: node fields; attack: gains/counters).
+  const TACT = (nodeLibrary && nodeLibrary.tactics) || {};
+  const tacticInfo = (tag) => (db.tactics || {})[tag];
+  // A defense tactic as a node on the defenders that have its tag.
+  const tacticNodeCache = new Map();
+  function tacticNode(tag) {
+    const t = tacticInfo(tag);
+    if (!t || t.side !== "defense" || !TACT[tag]) return null;
+    if (!tacticNodeCache.has(tag)) {
+      const { why, ...fields } = TACT[tag];
+      tacticNodeCache.set(tag, resolveNode({ id: "tactic-" + tag, name: `${t.n} tactic`, kind: "tactic", desc: t.text, counterTags: [], ...fields }));
+    }
+    return tacticNodeCache.get(tag);
+  }
+  // An attack tactic as additions to the attacker's kit: { abil: [[id, type, target]], imm: [], xa: [ids] }.
+  const tacticKitCache = new Map();
+  function tacticKit(tag) {
+    const t = tacticInfo(tag);
+    if (!t || t.side !== "attack" || !TACT[tag]) return null;
+    if (!tacticKitCache.has(tag)) {
+      const spec = TACT[tag];
+      const abil = (spec.gains || []).map(([name, who]) => [abilityId(name), 2, who === "opponent" ? 2 : 1]).filter(([id]) => id != null);
+      const xa = (spec.counters || []).map(abilityId).filter((id) => id != null);
+      tacticKitCache.set(tag, { abil, imm: [], xa });
+    }
+    return tacticKitCache.get(tag);
+  }
+  // The selected tactics that apply to this champion (it has the tag).
+  const attackTacticsFor = (id, opts) => (opts.attackerTactics || []).filter((t) => info.get(id).tags.has(t) && tacticKit(t));
+  const defenseTacticNodes = (D, opts) => (D ? (opts.defenderTactics || []).filter((t) => info.get(D.id).tags.has(t)).map(tacticNode).filter(Boolean) : []);
+
   const teamIds = (list, self) => { const t = new Set((list || []).map((x) => findChampion(x)?.id).filter(Boolean)); t.delete(self); return t; };
 
   // Without rules: any Purify/Cleanse immunity code counts, conditional ones half.
@@ -347,9 +382,9 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   // The problems in a fight an attacker should have an answer for: the
   // defender's big defensive abilities (Evade, Unstoppable, Regeneration...),
   // each node as a whole, and each effect a node puts on the attacker.
-  function fightThreats(fight) {
+  function fightThreats(fight, opts = {}) {
     const D = fight.defender ? findChampion(fight.defender) : null;
-    const nodes = (fight.nodes || []).map(resolveNode).filter(Boolean);
+    const nodes = [...(fight.nodes || []).map(resolveNode).filter(Boolean), ...defenseTacticNodes(D, opts)];
     const out = [];
     if (D) {
       for (const [id] of D.a) {
@@ -376,10 +411,10 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   }
 
   // Threats in a fight this attacker has no answer for.
-  function unanswered(attacker, fight, teammates) {
+  function unanswered(attacker, fight, teammates, opts = {}) {
     const A = findChampion(attacker);
-    const ai = infoWith(A.id, teammates && teammates.length ? activeSynergies(A.id, teamIds(teammates, A.id)) : []);
-    return fightThreats(fight).filter((t) => !t.handles(ai)).map((t) => t.label);
+    const ai = infoWith(A.id, teammates && teammates.length ? activeSynergies(A.id, teamIds(teammates, A.id)) : [], attackTacticsFor(A.id, opts));
+    return fightThreats(fight, opts).filter((t) => !t.handles(ai)).map((t) => t.label);
   }
 
   function rosterBonus(entry, reasons) {
@@ -395,10 +430,11 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   function scoreAttack(attacker, fight = {}, opts = {}) {
     const A = findChampion(attacker);
     const D = findChampion(fight.defender);
-    const nodes = (fight.nodes || []).map(resolveNode).filter(Boolean);
+    // The fight's nodes, plus the defender's season tactic when it's selected and they have the tag.
+    const nodes = [...(fight.nodes || []).map(resolveNode).filter(Boolean), ...defenseTacticNodes(D, opts)];
     // Synergies: given directly (synergyIds) or worked out from teammates.
     const syn = opts.synergyIds || (opts.teammates && opts.teammates.length ? activeSynergies(A.id, teamIds(opts.teammates, A.id)) : []);
-    const ai = infoWith(A.id, syn);
+    const ai = infoWith(A.id, syn, attackTacticsFor(A.id, opts));
     const di = D ? info.get(D.id) : null;
     const reasons = [];
     let score = 0;
@@ -708,10 +744,10 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     };
     if (need === 0) { if (lockedIdx.length) record(lockedIdx); } else search(0, [], start);
 
-    const threats = resolved.map(fightThreats);
+    const threats = resolved.map((f) => fightThreats(f, opts));
     for (const team of top) {
       const ids = new Set(team.members.map((m) => m.champ.id));
-      const kit = (id) => infoWith(id, activeSynergies(id, ids));
+      const kit = (id) => infoWith(id, activeSynergies(id, ids), attackTacticsFor(id, opts));
       // Synergies on in this team that grant something: [{ name, members, grants }]
       team.synergies = [];
       for (const m of team.members) {
@@ -1038,6 +1074,6 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   return {
     db, weights: W, nodeLibrary,
     findChampion, searchChampions, abilityId, abilityName, effectBase, tagName, className, resolveNode, withPathNodes, fightThreats, unanswered,
-    scoreAttack, rankAttackers, planPath, teamScore, fightCredit, synergyHints, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
+    scoreAttack, rankAttackers, planPath, teamScore, fightCredit, tacticNode, synergyHints, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
   };
 }
