@@ -423,11 +423,30 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     return out;
   }
 
+  // Library lookups by id or name, rebuilt whenever the library's contents
+  // change (the page swaps nodes in and out of the same array).
+  let libIndex = null, libSnap = [];
+  function libraryNode(key) {
+    const arr = nodeLibrary.nodes;
+    if (!libIndex || libSnap.length !== arr.length || arr.some((x, i) => x !== libSnap[i])) {
+      libIndex = new Map(); libSnap = arr.slice();
+      for (const x of arr) { if (!libIndex.has(x.id)) libIndex.set(x.id, x); const k = "~" + norm(x.name); if (!libIndex.has(k)) libIndex.set(k, x); }
+    }
+    return libIndex.get(key) || libIndex.get("~" + norm(key)) || null;
+  }
+  const resolvedNodes = new WeakMap();
+
   function resolveNode(n) {
     if (!n) return null;
     if (n._resolved) return n;
-    if (typeof n === "string") n = nodeLibrary.nodes.find((x) => x.id === n || norm(x.name) === norm(n));
+    if (typeof n === "string") n = libraryNode(n);
     if (!n) return null;
+    if (resolvedNodes.has(n)) return resolvedNodes.get(n);
+    const r = resolveRaw(n);
+    resolvedNodes.set(n, r);
+    return r;
+  }
+  function resolveRaw(n) {
     const ids = (arr) => (arr || []).map(abilityId).filter((x) => x != null);
     return {
       ...n,
@@ -516,7 +535,7 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     let pts;
     if (pi) pts = Math.round(W.piScale * (pi / W.piRef - 1) * 10) / 10;
     else pts = (entry.rank >= 5 ? W.rank5 : 0) + (entry.asc || 0) * W.ascLevel;
-    const label = `R${entry.rank}${entry.asc ? ` A${entry.asc}` : ""}${pi ? ` · ${pi.toLocaleString("en-US")} prestige` : ""}`;
+    const label = `R${entry.rank}${entry.asc ? ` A${entry.asc}` : ""}${pi ? ` · ${String(pi).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} prestige` : ""}`;
     if (pts) reasons.push({ pts, text: label, kind: "roster" });
     return pts;
   }
@@ -690,6 +709,57 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
 
   function rosterEntries(roster) {
     return (roster || []).map((r) => ({ ...r, champ: findChampion(r.name) })).filter((r) => r.champ);
+  }
+
+  // Every node of a tier's season map, rated for a roster: for each defender
+  // that can be on the node, the roster's best attackers there. `worst` is the
+  // best answer to the hardest of those defenders (you face whichever is
+  // placed). Player-placed slots have no preset defender, so `open` holds the
+  // best attackers for the node's effects alone and `worst` is null.
+  // opts: excluded (names), attackerTactics, defenderTactics, pathNodes, top (default 3).
+  function rateMap(season, tier, roster, opts = {}) {
+    const map = season && season.maps && season.maps[tier];
+    if (!map) return [];
+    const skip = new Set(opts.excluded || []);
+    const entries = (roster ? rosterEntries(roster) : db.champions.map((c) => ({ name: c.n, champ: c }))).filter((e) => !skip.has(e.champ.n));
+    const tac = { attackerTactics: opts.attackerTactics || [], defenderTactics: opts.defenderTactics || [] };
+    const top = opts.top || 3;
+    const best = (fight) => entries
+      .map((e) => ({ ...scoreAttack(e.champ, fight, { ...tac, rosterEntry: roster ? e : null }), entry: e }))
+      .sort((a, b) => b.score - a.score).slice(0, top);
+    return map.map((entry) => {
+      const sf = seasonFight(season, tier, entry.node);
+      const fightFor = (d) => withPathNodes({ defender: d, nodes: sf.nodeIds, grants: [] }, opts.pathNodes || []);
+      const picks = sf.defenders.filter((d) => findChampion(d)).map((d) => ({ defender: findChampion(d), top: best(fightFor(d)) }));
+      const open = !picks.length ? best(fightFor(null)) : null;
+      const worst = picks.length ? Math.min(...picks.map((p) => (p.top[0] ? p.top[0].score : 0))) : null;
+      return { ...sf, picks, open, worst, worstTier: worst === null ? null : tierFor(worst) };
+    });
+  }
+
+  // Rank a tier's paths for a roster: each path's fights, with each node's
+  // hardest possible defender for this roster (the pool defender your best
+  // answer scores lowest against; none for player-placed slots), planned like
+  // the Attack tab. `rated` is rateMap's result, so it's only worked out once.
+  // opts: as planPath (teamSize, excluded, locked, tactics, pathNodes, synergies).
+  function rankMapPaths(season, tier, roster, rated, opts = {}) {
+    const layout = season && season.paths && season.paths[tier];
+    if (!layout) return [];
+    const byNode = new Map(rated.map((r) => [r.node, r]));
+    return layout.map((nodes, i) => {
+      const fights = nodes.map((n) => {
+        const r = byNode.get(n);
+        const hard = r && r.picks.length ? r.picks.reduce((a, b) => ((a.top[0]?.score ?? 0) <= (b.top[0]?.score ?? 0) ? a : b)).defender : null;
+        return { mapNode: n, defender: hard ? hard.n : null, nodes: r ? r.nodeIds : [], grants: [], weight: r ? r.weight : 1, playerSlot: !!(r && r.playerSlot) };
+      });
+      // Player-placed nodes are unknown until the opponent places a defender, so
+      // the team is planned for the preset fights; paths are compared per fight.
+      const preset = fights.filter((f) => f.defender);
+      const plan = planPath(roster, preset, { ...opts, limit: 1 });
+      const team = plan.teams[0] || null;
+      const weight = preset.reduce((a, f) => a + f.weight, 0);
+      return { path: i + 1, nodes, fights, preset: preset.length, open: fights.filter((f) => !f.defender).map((f) => f.mapNode), team, perFight: team && weight ? Math.round(team.score / weight * 10) / 10 : null };
+    }).sort((a, b) => (b.perFight ?? -Infinity) - (a.perFight ?? -Infinity) || (b.team?.weakest ?? 0) - (a.team?.weakest ?? 0));
   }
 
   function rankAttackers(roster, fight, opts = {}) {
@@ -1190,6 +1260,6 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   return {
     db, weights: W, nodeLibrary,
     findChampion, searchChampions, abilityId, abilityName, effectBase, tagName, className, resolveNode, withPathNodes, fightThreats, unanswered,
-    scoreAttack, rankAttackers, planPath, teamScore, fightCredit, tacticNode, prestige, synergyHints, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
+    scoreAttack, rankAttackers, rateMap, rankMapPaths, planPath, teamScore, fightCredit, tacticNode, prestige, synergyHints, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
   };
 }

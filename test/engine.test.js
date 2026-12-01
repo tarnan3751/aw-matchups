@@ -628,6 +628,37 @@ test("resistances: Yellowjacket's energy resistance costs energy attackers, Wicc
   assert.equal(r(phys, eng.findChampion("Photon")), undefined, "Photon only resists energy");
 });
 
+test("season map: paths follow Kabam's listing, 9 x 4 on Heroic and 6 x 6 on Easy/Normal", () => {
+  const season = load("season.json");
+  assert.deepEqual(season.paths.heroic[0], [1, 10, 19, 28]);
+  assert.deepEqual(season.paths.heroic[8], [9, 18, 27, 36]);
+  assert.deepEqual(season.paths["easy-normal"][1], [2, 8, 14, 20, 26, 32]);
+  for (const tier of Object.keys(season.maps)) assert.deepEqual(season.paths[tier].flat().sort((a, b) => a - b), Array.from({ length: 36 }, (_, i) => i + 1), tier);
+});
+
+test("rateMap and rankMapPaths: every node rated, paths ranked per fight, player-placed nodes left open", () => {
+  const season = load("season.json");
+  const lib = load("nodes.json");
+  const e = createEngine(db, { ...lib, nodes: [...lib.nodes, ...seasonNodes(season)] });
+  const rated = e.rateMap(season, "heroic", roster, {});
+  assert.equal(rated.length, 50);
+  const n1 = rated.find((r) => r.node === 1);
+  assert.equal(n1.picks.length, 3);
+  assert.equal(n1.worst, Math.min(...n1.picks.map((p) => p.top[0].score)));
+  const open = rated.find((r) => r.node === 50);
+  assert.ok(open.playerSlot && open.worst === null && open.open.length === 3);
+  const paths = e.rankMapPaths(season, "heroic", roster, rated, { teamSize: 3 });
+  assert.equal(paths.length, 9);
+  for (let i = 1; i < paths.length; i++) assert.ok(paths[i - 1].perFight >= paths[i].perFight);
+  const p2 = paths.find((p) => p.path === 2);
+  assert.deepEqual(p2.open, [29]); // node 29 is player-placed on Heroic
+  assert.equal(p2.preset, 3);
+  assert.equal(p2.team.members.length, 3);
+  // The hardest defender is the one the roster's best answer scores lowest against.
+  const f1 = paths.find((p) => p.path === 1).fights[0];
+  assert.equal(f1.defender, n1.picks.reduce((a, b) => (a.top[0].score <= b.top[0].score ? a : b)).defender.n);
+});
+
 test("benchmark: without the listed-counter bonus, the scoring still finds mcoc.gg's counters", async () => {
   const { benchmark } = await import("../scripts/calibrate.mjs");
   const r = benchmark(eng.weights);

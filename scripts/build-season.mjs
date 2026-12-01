@@ -115,6 +115,23 @@ maps["easy-normal"].forEach((e, i) => {
   if (e.node !== expect) { fixed.push(`${e.node} → ${expect}`); e.node = expect; }
 });
 
+// ---- paths ----
+// Kabam lists each path's nodes in order, one path after another: Easy/Normal
+// as 6 paths of 6 (1, 7, 13, 19, 25, 31, then 2, 8, ...), the other tiers as
+// 9 paths of 4 (1, 10, 19, 28, then 2, 11, ...). The path length is where the
+// list restarts at the next path's first node. Paths lead to the three mini-boss
+// islands (37-45), the two final boss sides (46-49) and the boss (50).
+const paths = {};
+for (const [tier, list] of Object.entries(maps)) {
+  const order = list.map((e) => e.node).filter((n) => n < 37);
+  const len = order.indexOf(order[0] + 1);
+  const chunks = [];
+  for (let i = 0; len > 0 && i < order.length; i += len) chunks.push(order.slice(i, i + len));
+  const ok = len > 0 && order.length === 36 && new Set(order).size === 36 && chunks.every((c, k) => c.length === len && c.every((n, j) => n === k + 1 + j * (36 / len)));
+  if (!ok) { console.warn(`${tier}: couldn't read the paths from the node order; the Map tab will list nodes only.`); continue; }
+  paths[tier] = chunks;
+}
+
 // ---- node definitions ----
 const wikiJson = JSON.parse(readFileSync(wikiPath, "utf8"));
 const whtml = wikiJson.parse.text["*"];
@@ -237,7 +254,7 @@ const out = {
     ...(fixed.length ? [`Kabam's post numbers two Easy/Normal nodes out of path order (${fixed.join(", ")}); they're numbered by their place on the path here.`] : []),
     "Node effects marked auto were read from the wiki's text by the node-text reader; check them against the game.",
   ],
-  timeline, bans, tactics, maps, nodes,
+  timeline, bans, tactics, maps, paths, nodes,
 };
 writeFileSync(join(root, "data", "season.json"), JSON.stringify(out));
 const described = Object.values(nodes).filter((n) => n.text).length;

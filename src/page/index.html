@@ -294,6 +294,34 @@ details summary:hover{color:var(--ink)}
 details[open] summary{margin-bottom:10px}
 .msg{font-size:13.5px;color:var(--red);min-height:1.4em;margin:6px 0 0}
 .msg.ok{color:var(--muted)}
+.paths{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:14px}
+.pathcard{border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:var(--shadow);padding:14px 16px}
+.pathcard.best{border-color:var(--ink)}
+.phead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.phead h3{margin:0;font:800 18px/1.2 "Inter Tight",sans-serif}
+.phead .route{font-size:13px;color:var(--muted)}
+.phead .pscore{margin-left:auto;font:800 22px/1 "Inter Tight",sans-serif}
+.phead .tier{margin:0}
+.pathcard .chips{margin-top:10px}
+.pfights{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px}
+.pfights li{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--soft);font-size:13px;min-width:0}
+.pfights .fnum{font:800 13px "Inter Tight",sans-serif;margin-right:6px}
+.pfights .who,.pfights .mpick{display:flex;align-items:center;gap:6px;min-width:0;margin-top:5px}
+.pfights .who span,.pfights .mpick span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pfights .mpick{font-weight:600}
+.pfights .mpick b{flex:none;font:800 15px "Inter Tight",sans-serif;font-variant-numeric:tabular-nums}
+.pfights .who i{font-weight:400}
+.pfights .fx-names{color:var(--muted);font-size:12px;margin-top:4px;overflow-wrap:anywhere}
+.pacts{display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:12px;align-items:center}
+.bossgroup{margin-top:18px}
+.bossgroup h3{margin:0 0 8px;font-size:14px;font-weight:600;color:var(--muted)}
+.bosscards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
+.bosscards .nodecard h3{margin:0;font:800 16px "Inter Tight",sans-serif;color:var(--ink)}
+.bosscards .vs{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;gap:6px 8px;align-items:center;font-size:13px;margin-top:8px}
+.bosscards .vs span{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bosscards .vs em{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.bosscards .vs b{font-variant-numeric:tabular-nums}
+.bosscards .vs i{color:var(--faint);font-style:normal}
 footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:12.5px;color:var(--muted)}
 @media(max-width:760px){
   .grid{grid-template-columns:minmax(0,1fr);gap:28px}
@@ -325,6 +353,7 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:12.5px
   <div class="updbar" id="updateBar" role="status" hidden><span>An update is ready (new data or fixes).</span><button class="btn small primary" id="updateReload" type="button">Reload</button></div>
   <nav aria-label="Sections">
     <a href="#attack" data-tab="attack">Attack</a>
+    <a href="#map" data-tab="map">Map</a>
     <a href="#defense" data-tab="defense">Defense</a>
     <a href="#lookup" data-tab="lookup">Lookup</a>
     <a href="#roster" data-tab="roster">Roster</a>
@@ -368,6 +397,25 @@ footer{border-top:1px solid var(--line);padding-block:18px 28px;font-size:12.5px
           <ol class="rank" id="ranking"></ol>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section class="view" id="v-map">
+    <div class="band"><div class="wrap">
+      <div class="settings" style="margin-top:0">
+        <label class="ctrl">War tier<select id="mapTier"></select></label>
+        <label class="ctrl">Team size<select id="mapTeamSize"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+      </div>
+      <p class="note" id="mapNote"></p>
+    </div></div>
+    <div class="wrap sec" id="mapBody">
+      <div class="sechead"><h2>Which path suits your roster</h2></div>
+      <p class="lede" id="mapPathsLede"></p>
+      <p class="msg ok" id="mapMsg" aria-live="polite"></p>
+      <ol class="paths" id="mapPaths"></ol>
+      <div class="sechead" style="margin-top:32px"><h2>Mini-bosses and boss</h2></div>
+      <p class="lede">Your best pick for each defender that can be on each node. A battlegroup shares these, so add the ones you're taking to your path.</p>
+      <div id="mapBosses"></div>
     </div>
   </section>
 

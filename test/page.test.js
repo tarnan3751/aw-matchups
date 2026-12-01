@@ -47,7 +47,7 @@ async function page(width, hash) {
 test("every tab loads without errors or sideways scrolling, on a phone and a desktop", { skip }, async () => {
   for (const width of [390, 1280]) {
     const p = await page(width, "#attack");
-    for (const tab of ["attack", "defense", "lookup", "roster", "nodes"]) {
+    for (const tab of ["attack", "map", "defense", "lookup", "roster", "nodes"]) {
       await p.goto(base + "#" + tab);
       await p.waitForTimeout(250);
       const sw = await p.evaluate(() => document.documentElement.scrollWidth);
@@ -137,4 +137,22 @@ test("installs an offline copy: after the first visit the page works with no net
   assert.ok(portraits.length > 0 && portraits.every(Boolean), "portraits load from the offline copy");
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test("map tab ranks the season's paths and plans one on the Attack tab", { skip }, async () => {
+  const p = await page(390, "#map");
+  await p.selectOption("#mapTier", "heroic");
+  await p.waitForSelector(".pathcard");
+  assert.equal(await p.locator(".pathcard").count(), 9);
+  assert.equal(await p.locator(".bosscards .nodecard").count(), 14);
+  const scores = await p.$$eval(".pathcard .pscore", (els) => els.map((e) => Number(e.textContent)));
+  assert.deepEqual(scores, [...scores].sort((a, b) => b - a));
+  const route = (await p.textContent(".pathcard .route")).split(" → ").map(Number);
+  await p.click(".pathcard [data-act=planMapPath]");
+  await p.waitForSelector("#v-attack.on");
+  const fights = await p.evaluate(() => JSON.parse(localStorage.getItem("awm.v1")).fights.map((f) => f.mapNode));
+  assert.deepEqual(fights, route);
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 390);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
 });

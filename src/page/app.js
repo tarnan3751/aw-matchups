@@ -4,7 +4,7 @@ import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_T
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const KEY = "awm.v1";
-  const TABS = ["attack", "defense", "lookup", "roster", "nodes"];
+  const TABS = ["attack", "map", "defense", "lookup", "roster", "nodes"];
   const EXAMPLE = [
     { defender: "Hyperion", nodes: ["power-gain"], grants: [] },
     { defender: "Dark Phoenix", nodes: [], grants: [] },
@@ -241,6 +241,75 @@ import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_T
     renderPath();
     renderTeams();
     renderFight();
+  }
+
+  // ---------- season map: which path suits your roster ----------
+  let mapCache = { key: "" };
+  const GROUP_LABEL = { "Mini Boss Fight Island 1": "Mini-boss island 1", "Mini Boss Fight Island 2": "Mini-boss island 2", "Mini Boss Fight Island 3": "Mini-boss island 3", "Final Boss Fight Side 1": "Final boss, side 1", "Final Boss Fight Side 2": "Final boss, side 2", "Final Boss Node": "Final boss" };
+  const effectNames = (r) => r.effects.map((e) => esc(e)).join(", ") || "No node effects";
+  const inPath = (n) => S.fights.some((f) => f.mapNode === n) && !S.example;
+
+  function mapData(tier) {
+    const excluded = [...S.excluded, ...banned()];
+    const tac = { attackerTactics: S.atkTactic ? [S.atkTactic] : [], defenderTactics: S.defTactic ? [S.defTactic] : [] };
+    const key = JSON.stringify([tier, S.roster, excluded, tac, S.pathNodes, S.teamSize, S.synergies, S.locked, S.customNodes]);
+    if (mapCache.key !== key) {
+      const rated = eng.rateMap(data.season, tier, S.roster, { excluded, ...tac, pathNodes: S.pathNodes });
+      const paths = eng.rankMapPaths(data.season, tier, S.roster, rated, { teamSize: S.teamSize, excluded, locked: S.locked, ...tac, pathNodes: S.pathNodes, synergies: S.synergies });
+      mapCache = { key, rated, paths };
+    }
+    return mapCache;
+  }
+
+  function renderMap() {
+    const tiers = SEASON_TIERS.filter(([k]) => hasMap(k));
+    const tier = hasMap(S.tier) ? S.tier : "";
+    $("mapTier").innerHTML = (tier ? "" : `<option value="">Pick your tier</option>`) + tiers.map(([k, l]) => `<option value="${k}"${k === tier ? " selected" : ""}>${esc(l)}</option>`).join("");
+    $("mapTeamSize").value = String(S.teamSize);
+    $("mapBody").hidden = !tier;
+    if (!data.season || !tiers.length) { $("mapNote").textContent = "No season map is loaded."; return; }
+    if (!tier) { $("mapNote").textContent = `Pick your war tier to rate every path on the Season ${data.season.season} map for your roster.`; return; }
+    const layout = data.season.paths && data.season.paths[tier];
+    $("mapNote").innerHTML = `Season ${esc(data.season.season)}, ${esc(tiers.find(([k]) => k === tier)[1])}: ${layout ? `${layout.length} paths of ${layout[0].length} nodes, then three mini-boss islands and the boss.` : "nodes only."} A battlegroup is up to 10 players, so you'll usually take one path and share the islands and boss. Bans, skipped champions and your tactics apply. <a href="${esc(data.season.url)}" target="_blank" rel="noopener">Kabam's post</a>`;
+    const { rated, paths } = mapData(tier);
+    const byNode = new Map(rated.map((r) => [r.node, r]));
+
+    // Paths, best fit first
+    $("mapPathsLede").textContent = `Each path is planned like the Attack tab with your best team of ${S.teamSize}, against the hardest defender each node can have for you. The score is per fight, so paths with player-placed nodes compare fairly; those nodes depend on your opponent.`;
+    $("mapPaths").innerHTML = paths.length ? paths.map((p, rank) => {
+      const t = p.team;
+      const assigned = new Map();
+      if (t) p.fights.filter((f) => f.defender).forEach((f, j) => { const a = t.assign.find((x) => x.fight === j); if (a) assigned.set(f.mapNode, a.result); });
+      const fights = p.fights.map((f) => {
+        const r = byNode.get(f.mapNode), d = champ(f.defender), res = assigned.get(f.mapNode);
+        const others = r.picks.map((x) => x.defender.n).filter((n) => !d || n !== d.n);
+        const who = d ? `<div class="who" title="Hardest of: ${esc(r.picks.map((x) => x.defender.n).join(", "))}">${dot(d)}<span>${esc(d.n)}${others.length ? ` <i class="note">or ${esc(others.join(", "))}</i>` : ""}</span></div>`
+          : `<div class="who"><span class="note">Placed by your opponent</span></div>`;
+        const pick = res ? `<div class="mpick" title="Your pick">${dot(res.champion)}<span>${esc(res.champion.n)}</span><b>${Math.round(res.score)}</b></div>` : "";
+        return `<li><span class="fnum">Node ${f.mapNode}</span>${who}${pick}<div class="fx-names">${effectNames(r)}</div></li>`;
+      }).join("");
+      const team = t ? t.members.map((m) => `<span class="chip">${dot(m.champ)}${esc(m.champ.n)} ${badge(m)}</span>`).join("") : `<span class="note">No team from your roster.</span>`;
+      const open = p.open.length ? `<span class="note">${p.open.length === 1 ? "Node" : "Nodes"} ${p.open.join(", ")} ${p.open.length === 1 ? "is" : "are"} placed by your opponent.</span>` : "";
+      return `<li class="pathcard${rank === 0 ? " best" : ""}"><div class="phead"><h3>Path ${p.path}</h3><span class="route">${p.nodes.join(" → ")}</span>${rank === 0 ? `<span class="badge">Best fit</span>` : ""}
+        <span class="pscore" title="Average fight score with this team">${p.perFight == null ? "–" : Math.round(p.perFight)}</span></div>
+        ${t ? `<span class="tier">${esc(eng.tierFor(p.perFight))} · weakest fight ${Math.round(t.weakest)}</span>` : ""}
+        <div class="chips">${team}</div><ol class="pfights">${fights}</ol>
+        <div class="pacts"><button class="btn small primary" type="button" data-act="planMapPath" data-nodes="${p.nodes.join(",")}">Plan this path</button>${open}</div></li>`;
+    }).join("") : `<li class="note">This tier's paths couldn't be read from Kabam's post, so only the nodes below are rated.</li>`;
+
+    // Mini-bosses and boss, by island
+    const groups = [];
+    for (const r of rated) if (r.group) { let g = groups.find((x) => x.name === r.group); if (!g) groups.push(g = { name: r.group, nodes: [] }); g.nodes.push(r); }
+    $("mapBosses").innerHTML = groups.map((g) => `<div class="bossgroup"><h3>${esc(GROUP_LABEL[g.name] || g.name)}</h3><div class="bosscards">${g.nodes.sort((a, b) => a.node - b.node).map((r) => {
+      const rows = r.picks.length
+        ? r.picks.map((x) => { const b = x.top[0]; return `<span title="${esc(x.defender.n)}">${dot(x.defender)}<em>${esc(x.defender.n)}</em></span><i>→</i><span title="${b ? esc(b.champion.n) : ""}">${b ? dot(b.champion) + `<em>${esc(b.champion.n)}</em>` : "–"}</span><b>${b ? Math.round(b.score) : ""}</b>`; }).join("")
+        : "";
+      const openHtml = r.picks.length ? "" : `<p class="note">Placed by your opponent. Best for the node's effects alone:</p><div class="chips">${(r.open || []).map((x) => `<span class="chip">${dot(x.champion)}${esc(x.champion.n)}</span>`).join("")}</div>`;
+      const on = inPath(r.node);
+      return `<div class="nodecard"><div class="row" style="justify-content:space-between"><h3>Node ${r.node}</h3>${r.worst != null ? `<span class="badge" title="Your best answer to the hardest defender here">${esc(r.worstTier)} · ${Math.round(r.worst)}</span>` : ""}</div>
+        <p>${effectNames(r)}</p>${rows ? `<div class="vs">${rows}</div>` : openHtml}
+        <div class="acts"><button class="btn small" type="button" data-act="addMapNode" data-n="${r.node}"${on ? " disabled" : ""}>${on ? "In your path" : "Add to my path"}</button></div></div>`;
+    }).join("")}</div></div>`).join("");
   }
 
   // ---------- defense ----------
@@ -504,7 +573,7 @@ import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_T
     for (const a of document.querySelectorAll("nav a")) {
       if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     }
-    ({ attack: renderAttack, defense: renderDefense, lookup: renderLookup, roster: renderRoster, nodes: renderNodes })[tab]();
+    ({ attack: renderAttack, map: renderMap, defense: renderDefense, lookup: renderLookup, roster: renderRoster, nodes: renderNodes })[tab]();
   }
   const current = () => location.hash.slice(1).split("?")[0] || "attack";
 
@@ -571,6 +640,22 @@ import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_T
       if (act === "delFight") { S.fights.splice(i, 1); if (!S.fights.length) S.fights.push({ defender: "", nodes: [], grants: [] }); S.sel = Math.min(S.sel, S.fights.length - 1); S.example = false; return refresh(); }
       if (act === "delNode") { S.fights[i].nodes.splice(Number(t.dataset.k), 1); return refresh(); }
       if (act === "why") { S.why = S.why === t.dataset.k ? "" : t.dataset.k; return refresh(); }
+      if (act === "planMapPath") {
+        S.fights = t.dataset.nodes.split(",").map((n) => ({ defender: "", nodes: [], grants: [], mapNode: Number(n) }));
+        for (const f of S.fights) applyMapNode(f);
+        S.sel = 0; S.teamSel = 0; S.example = false;
+        save(); location.hash = "#attack"; return;
+      }
+      if (act === "addMapNode") {
+        const n = Number(t.dataset.n);
+        if (S.example) S.fights = [];
+        S.fights = S.fights.filter((f) => f.defender || f.nodes.length || f.grants.length || f.mapNode);
+        const f = { defender: "", nodes: [], grants: [], mapNode: n };
+        applyMapNode(f); S.fights.push(f); S.example = false;
+        save(); renderMap();
+        $("mapMsg").textContent = `Added node ${n} to your path on the Attack tab.`;
+        return;
+      }
       if (act === "pickPool") { S.fights[i].defender = t.dataset.n; S.sel = i; S.example = false; return refresh(); }
       if (act === "delGrant") { S.fights[i].grants.splice(Number(t.dataset.k), 1); return refresh(); }
       if (act === "delPathNode") { S.pathNodes.splice(Number(t.dataset.k), 1); return refresh(); }
@@ -611,7 +696,8 @@ import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_T
         if (f.pool && f.pool.length && f.pool.includes(f.defender)) f.defender = ""; // the old node's defender
         applyMapNode(f); S.sel = i; S.example = false; return refresh();
       }
-      if (t.id === "warTier") {
+      if (t.id === "mapTeamSize") { S.teamSize = Number(t.value); S.locked = S.locked.slice(-S.teamSize); return refresh(); }
+      if (t.id === "warTier" || t.id === "mapTier") {
         S.tier = t.value;
         for (const f of S.fights) applyMapNode(f);
         // The season's tactics, if none are picked yet.

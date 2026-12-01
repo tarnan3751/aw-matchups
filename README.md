@@ -24,6 +24,7 @@ npm test
 ```sh
 npm run cli -- attack "Dark Phoenix" --node regen --tactic AW19 --def-tactic AW18
 npm run cli -- path "Hyperion@power-gain" "Dark Phoenix" "Medusa@evade+boss" --team 3 --path-node stun-on-attacker
+npm run cli -- map heroic --team 3
 npm run cli -- defense --count 5
 npm run cli -- lookup "Hit-Monkey"
 ```
@@ -116,6 +117,10 @@ Node effects come from three places:
 - **Nothing,** for newer nodes the wiki doesn't describe yet. Edit those in the Nodes tab to paste the in-game text.
 
 Kabam's post has a few quirks, handled and noted in the file: the Easy/Normal list isn't labelled, two of its nodes are numbered out of path order, and the Heroic list is missing its "Node 1" heading.
+
+**Map tab.** A battlegroup is up to 10 players on one map of 50 nodes. Kabam's post lists the nodes path by path, so the paths are read from that order: Easy/Normal has 6 paths of 6 nodes (1, 7, 13, 19, 25, 31, then 2, 8, ...); Intermediate, Heroic and Challenger have 9 paths of 4 (1, 10, 19, 28, then 2, 11, ...). Then come the three mini-boss islands (37–45), the two final boss sides (46–49) and the boss (50). The Map tab helps you pick which path to ask your battlegroup for:
+- **Paths:** each is planned like the Attack tab, with your best team, against the hardest defender each node can have for your roster (the one your best answer scores lowest against). They're ranked by average fight score, since some paths have player-placed nodes, which depend on your opponent and aren't scored. "Plan this path" loads it on the Attack tab, where you tap the defender you actually face.
+- **Mini-bosses and boss:** your best pick for each defender each node can have, or for player-placed nodes, the best answers to the node's effects. "Add to my path" adds one to your Attack path.
 
 To update for a new season:
 
