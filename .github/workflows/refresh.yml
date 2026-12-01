@@ -1,0 +1,88 @@
+name: Refresh data
+
+# Once a week: pull mcoc.gg's champion data (plus portraits, icons and ability
+# text for new champions), and Kabam's newest Alliance War season post with the
+# wiki's node list. Commits only when something besides a timestamp changed and
+# the tests pass, then redeploys the page. Run it by hand from the Actions tab.
+on:
+  schedule:
+    - cron: "17 10 * * 3" # Wednesdays, 10:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tools
+        run: |
+          pip install pillow
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Keep ability text between runs
+        uses: actions/cache@v4
+        with:
+          path: raw/abilities
+          key: abilities-${{ github.run_id }}
+          restore-keys: abilities-
+      - name: Commit as the repository owner
+        run: |
+          git config user.name "Tahseen Arnan"
+          git config user.email "181581647+tarnan3751@users.noreply.github.com"
+
+      - name: Champion data from mcoc.gg
+        id: champs
+        run: |
+          node scripts/export-mcoc-gg.mjs
+          python3 scripts/fetch-images.py
+          node scripts/shrink-icons.mjs
+          python3 scripts/fetch-abilities.py --if-site-changed
+          npm run build:data
+          node scripts/data-changed.mjs data assets
+      - name: Test and commit champion data
+        id: champs_commit
+        if: steps.champs.outputs.changed == 'true'
+        run: |
+          npm test
+          git add data assets
+          git commit -m "Refresh champion data from mcoc.gg"
+          git push
+          echo "committed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Season map from Kabam's post and the wiki
+        id: season
+        run: |
+          python3 scripts/fetch-season.py --latest
+          node scripts/build-season.mjs
+          node scripts/data-changed.mjs data/season.json
+      - name: Test and commit season map
+        id: season_commit
+        if: steps.season.outputs.changed == 'true'
+        run: |
+          npm test
+          git add data/season.json
+          git commit -m "Refresh the season map from Kabam's post and the wiki"
+          git push
+          echo "committed=true" >> "$GITHUB_OUTPUT"
+
+      # Pushes made with the workflow's token don't start other workflows, so start the deploy here.
+      - name: Deploy the page
+        if: ${{ !cancelled() && (steps.champs_commit.outputs.committed == 'true' || steps.season_commit.outputs.committed == 'true') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main

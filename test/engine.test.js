@@ -555,10 +555,14 @@ test("season map has nodes 1-50 on every tier, with Heroic/Challenger player slo
     const nums = season.maps[tier].map((e) => e.node).sort((a, b) => a - b);
     assert.deepEqual(nums, Array.from({ length: 50 }, (_, i) => i + 1), tier);
   }
-  // Kabam: 30 Saga defenders on Heroic/Challenger, 20 spaces for players.
-  assert.equal(season.maps.heroic.filter((e) => e.playerSlot).length, 20);
-  assert.equal(season.maps.challenger.filter((e) => e.playerSlot).length, 20);
-  for (const tier of ["easy-normal", "intermediate"]) for (const e of season.maps[tier]) assert.ok(e.defenders.length >= 1, `${tier} node ${e.node}`);
+  // Every node either has preset defenders or is left for players to place.
+  for (const m of Object.values(season.maps)) for (const e of m) assert.ok(e.defenders.length >= 1 || e.playerSlot, `node ${e.node}`);
+  if (season.season === 71) {
+    // Kabam: 30 Saga defenders on Heroic/Challenger, 20 spaces for players.
+    assert.equal(season.maps.heroic.filter((e) => e.playerSlot).length, 20);
+    assert.equal(season.maps.challenger.filter((e) => e.playerSlot).length, 20);
+    for (const tier of ["easy-normal", "intermediate"]) for (const e of season.maps[tier]) assert.ok(e.defenders.length >= 1, `${tier} node ${e.node}`);
+  }
   // Every defender named is a champion we know.
   for (const m of Object.values(season.maps)) for (const e of m) for (const d of e.defenders) assert.ok(eng.findChampion(d) && eng.findChampion(d).n === d, d);
 });
@@ -573,12 +577,14 @@ test("season fights resolve to library nodes, weights and bans", () => {
   assert.equal(seasonFight(season, "challenger", 50).weight, 2);   // final boss
   assert.equal(seasonFight(season, "challenger", 37).weight, 1.5); // mini-boss island
   assert.equal(seasonFight(season, "challenger", 1).weight, 1);
-  // Hand-checked war nodes take precedence over text read from the wiki.
-  const hs = Object.values(season.nodes).find((d) => /^Hazard Shift – Shock and Bleed/.test(d.name));
-  assert.equal(hs.libraryId, "hazard-shift-shock-bleed");
-  assert.ok(seasonBans(season, "challenger").includes("Venom the Duck"));
-  assert.deepEqual(seasonBans(season, "heroic"), []);
-  const plan = e2.planPath(roster, [1, 2, 3].map((n) => { const f = seasonFight(season, "easy-normal", n); return { defender: f.defenders[0], nodes: f.nodeIds, weight: f.weight }; }), { teamSize: 3, excluded: seasonBans(season, "challenger") });
+  if (season.season === 71) {
+    // Hand-checked war nodes take precedence over text read from the wiki.
+    const hs = Object.values(season.nodes).find((d) => /^Hazard Shift – Shock and Bleed/.test(d.name));
+    assert.equal(hs.libraryId, "hazard-shift-shock-bleed");
+    assert.ok(seasonBans(season, "challenger").includes("Venom the Duck"));
+    assert.deepEqual(seasonBans(season, "heroic"), []);
+  }
+  const plan = e2.planPath(roster, [1, 2, 3].map((n) => { const f = seasonFight(season, "easy-normal", n); return { defender: f.defenders[0] || null, nodes: f.nodeIds, weight: f.weight }; }), { teamSize: 3, excluded: seasonBans(season, "challenger") });
   assert.ok(plan.teams.length > 0);
 });
 
@@ -630,9 +636,12 @@ test("resistances: Yellowjacket's energy resistance costs energy attackers, Wicc
 
 test("season map: paths follow Kabam's listing, 9 x 4 on Heroic and 6 x 6 on Easy/Normal", () => {
   const season = load("season.json");
-  assert.deepEqual(season.paths.heroic[0], [1, 10, 19, 28]);
-  assert.deepEqual(season.paths.heroic[8], [9, 18, 27, 36]);
-  assert.deepEqual(season.paths["easy-normal"][1], [2, 8, 14, 20, 26, 32]);
+  if (season.season === 71) {
+    assert.deepEqual(season.paths.heroic[0], [1, 10, 19, 28]);
+    assert.deepEqual(season.paths.heroic[8], [9, 18, 27, 36]);
+    assert.deepEqual(season.paths["easy-normal"][1], [2, 8, 14, 20, 26, 32]);
+  }
+  // A new season's post must still give readable paths for every tier.
   for (const tier of Object.keys(season.maps)) assert.deepEqual(season.paths[tier].flat().sort((a, b) => a - b), Array.from({ length: 36 }, (_, i) => i + 1), tier);
 });
 
@@ -642,21 +651,23 @@ test("rateMap and rankMapPaths: every node rated, paths ranked per fight, player
   const e = createEngine(db, { ...lib, nodes: [...lib.nodes, ...seasonNodes(season)] });
   const rated = e.rateMap(season, "heroic", roster, {});
   assert.equal(rated.length, 50);
-  const n1 = rated.find((r) => r.node === 1);
-  assert.equal(n1.picks.length, 3);
-  assert.equal(n1.worst, Math.min(...n1.picks.map((p) => p.top[0].score)));
-  const open = rated.find((r) => r.node === 50);
-  assert.ok(open.playerSlot && open.worst === null && open.open.length === 3);
+  const preset = rated.find((r) => r.picks.length >= 2);
+  assert.equal(preset.worst, Math.min(...preset.picks.map((p) => p.top[0].score)));
+  for (const r of rated) if (!r.picks.length) assert.ok(r.worst === null && r.open.length === 3, `node ${r.node}`);
   const paths = e.rankMapPaths(season, "heroic", roster, rated, { teamSize: 3 });
-  assert.equal(paths.length, 9);
+  assert.equal(paths.length, season.paths.heroic.length);
   for (let i = 1; i < paths.length; i++) assert.ok(paths[i - 1].perFight >= paths[i].perFight);
-  const p2 = paths.find((p) => p.path === 2);
-  assert.deepEqual(p2.open, [29]); // node 29 is player-placed on Heroic
-  assert.equal(p2.preset, 3);
-  assert.equal(p2.team.members.length, 3);
+  for (const p of paths) {
+    assert.deepEqual(p.open, p.nodes.filter((n) => !rated.find((r) => r.node === n).picks.length));
+    assert.equal(p.preset + p.open.length, p.nodes.length);
+  }
   // The hardest defender is the one the roster's best answer scores lowest against.
-  const f1 = paths.find((p) => p.path === 1).fights[0];
-  assert.equal(f1.defender, n1.picks.reduce((a, b) => (a.top[0].score <= b.top[0].score ? a : b)).defender.n);
+  const p = paths.find((x) => x.nodes.includes(preset.node));
+  assert.equal(p.fights.find((f) => f.mapNode === preset.node).defender, preset.picks.reduce((a, b) => (a.top[0].score <= b.top[0].score ? a : b)).defender.n);
+  if (season.season === 71) {
+    assert.deepEqual(paths.find((x) => x.path === 2).open, [29]); // node 29 is player-placed on Heroic
+    assert.ok(rated.find((r) => r.node === 50).playerSlot);
+  }
 });
 
 test("benchmark: without the listed-counter bonus, the scoring still finds mcoc.gg's counters", async () => {

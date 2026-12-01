@@ -33,7 +33,9 @@ def save(path, data):
 def sync(items, label):
     done = skipped = failed = 0
     for url, dest, transform in items:
-        if os.path.exists(dest) and not force:
+        # Heavy SVG icons are replaced by PNGs (scripts/shrink-icons.mjs); don't fetch those again.
+        have = os.path.exists(dest) or (dest.endswith(".svg") and os.path.exists(dest[:-4] + ".png"))
+        if have and not force:
             skipped += 1
             continue
         try:

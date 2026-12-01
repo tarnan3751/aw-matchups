@@ -8,13 +8,19 @@
 // defenders that can appear), bans, tactics, and a definition for every node
 // effect: the wiki's text where it has one, with effects read from it by the
 // node-text reader, or a rule from the name (immunities, stat boosts).
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createEngine } from "../src/engine.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const [postPath = join(root, "raw", "kabam-aw-season-71.json"), wikiPath = join(root, "raw", "wiki-node.json")] = process.argv.slice(2);
+// With no arguments: the newest raw/kabam-aw-season-N.json and raw/wiki-node.json.
+const newestPost = () => {
+  const n = readdirSync(join(root, "raw")).map((f) => /^kabam-aw-season-(\d+)\.json$/.exec(f)).filter(Boolean).map((m) => Number(m[1])).sort((a, b) => b - a)[0];
+  if (!n) throw new Error("No raw/kabam-aw-season-N.json; run scripts/fetch-season.py first.");
+  return join(root, "raw", `kabam-aw-season-${n}.json`);
+};
+const [postPath = newestPost(), wikiPath = join(root, "raw", "wiki-node.json")] = process.argv.slice(2);
 const db = JSON.parse(readFileSync(join(root, "data", "champions.json"), "utf8"));
 const lib = JSON.parse(readFileSync(join(root, "data", "nodes.json"), "utf8"));
 const eng = createEngine(db, lib);

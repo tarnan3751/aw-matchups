@@ -80,7 +80,16 @@ Defense placement maximises the total score across all slots (Hungarian algorith
 
 ## Data
 
-To refresh, paste `scripts/export-mcoc-gg.js` into the browser console on mcoc.gg, move the download into `raw/`, then run `npm run build:data && npm run build:page`.
+**Automatic refresh.** `.github/workflows/refresh.yml` runs every Wednesday (and on demand from the Actions tab). It:
+1. exports mcoc.gg's data with a headless browser (`scripts/export-mcoc-gg.mjs`);
+2. downloads portraits and icons for new champions, and everyone's ability text again when mcoc.gg's site version changes;
+3. downloads Kabam's newest Alliance War season post (or the current one again, for newer wiki node text);
+4. rebuilds, and commits only when something besides a timestamp changed (`scripts/data-changed.mjs`) and the tests pass;
+5. redeploys the page.
+
+Champion data and the season map are committed separately, so a new season whose post doesn't parse (the tests fail) doesn't hold back new champions. A failed run means the new post needs a look.
+
+**By hand:** paste `scripts/export-mcoc-gg.js` into the browser console on mcoc.gg and move the download into `raw/`, or run `node scripts/export-mcoc-gg.mjs` with Playwright installed. Then run `npm run build:data && npm run build:page`.
 
 | mcoc.gg field | Meaning |
 |---|---|
@@ -125,9 +134,11 @@ Kabam's post has a few quirks, handled and noted in the file: the Easy/Normal li
 To update for a new season:
 
 ```sh
-python3 scripts/fetch-season.py alliance-war-season-72
-node scripts/build-season.mjs raw/kabam-aw-season-72.json raw/wiki-node.json
+python3 scripts/fetch-season.py --latest     # or a slug, e.g. alliance-war-season-72
+node scripts/build-season.mjs                # the newest raw/kabam-aw-season-N.json
 ```
+
+The weekly refresh does this on its own.
 
 ## Roster, ability text and sharing
 

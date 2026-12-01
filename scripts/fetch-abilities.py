@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Download each champion's ability text from mcoc.gg into raw/abilities/.
 
-    python3 scripts/fetch-abilities.py [raw/mcoc-gg-data-YYYY-MM-DD.json] [--force]
+    python3 scripts/fetch-abilities.py [raw/mcoc-gg-data-YYYY-MM-DD.json] [--force] [--if-site-changed]
 
 mcoc.gg keeps every champion's full kit (sections such as "Passive",
 "Special Attack 1", "Signature Ability", each a list of paragraphs) in
@@ -19,6 +19,10 @@ raw = json.load(open(raw_path))
 version = raw.get("site_version", "")
 out_dir = os.path.join(ROOT, "raw", "abilities")
 os.makedirs(out_dir, exist_ok=True)
+# Kits change when mcoc.gg updates (its site version changes): download them all again then.
+stamp = os.path.join(out_dir, ".site-version")
+if "--if-site-changed" in sys.argv and (not os.path.exists(stamp) or open(stamp).read().strip() != str(version)):
+    force = True
 done = skipped = failed = 0
 for c in raw["data_champions"]:
     img = c.get("image")
@@ -39,4 +43,6 @@ for c in raw["data_champions"]:
         failed += 1
         print(f"  failed {img}: {e}", file=sys.stderr)
     time.sleep(0.15)
+if not failed:
+    open(stamp, "w").write(str(version))
 print(f"ability text: {done} downloaded, {skipped} already there, {failed} failed")

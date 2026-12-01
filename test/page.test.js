@@ -76,7 +76,10 @@ test("season map fills a fight from its node, and a share link carries the path"
   const p = await page(1280, "#attack");
   await p.click("#clearPath");
   await p.selectOption("#warTier", "challenger");
-  await p.fill("#mn-0", "5");
+  // A node with several possible defenders (node 5 in Season 71).
+  const season = JSON.parse(readFileSync(join(root, "data", "season.json"), "utf8"));
+  const node = String(season.maps.challenger.find((e) => e.defenders.length >= 2).node);
+  await p.fill("#mn-0", node);
   await p.dispatchEvent("#mn-0", "change");
   await p.waitForTimeout(200);
   assert.ok(await p.locator('.fight[data-fight="0"] .poolpick').count() >= 2, "possible defenders shown");
@@ -89,7 +92,7 @@ test("season map fills a fight from its node, and a share link carries the path"
   const q = await page(1280, link.slice(link.indexOf("#")));
   await q.waitForTimeout(200);
   assert.equal(await q.inputValue("#def-0"), defender);
-  assert.equal(await q.inputValue("#mn-0"), "5");
+  assert.equal(await q.inputValue("#mn-0"), node);
   assert.equal(await q.inputValue("#warTier"), "challenger");
   await p.context().close(); await q.context().close();
 });
