@@ -582,6 +582,20 @@ test("season fights resolve to library nodes, weights and bans", () => {
   assert.ok(plan.teams.length > 0);
 });
 
+test("roster strength comes from mcoc.gg prestige at rank and ascension", () => {
+  const asc = db.champions.find((c) => c.asc && c.p && c.p[5]);
+  const pts = (rank, a) => eng.scoreAttack(asc.n, {}, { rosterEntry: { name: asc.n, rank, asc: a } }).reasons.filter((x) => x.kind === "roster").reduce((s, x) => s + x.pts, 0);
+  assert.ok(pts(5, 2) > pts(5, 1) && pts(5, 1) > pts(5, 0) && pts(5, 0) > pts(4, 0), "higher rank and ascension, more strength");
+  assert.equal(eng.prestige(asc, { rank: 5, asc: 2 }), asc.p[5]);
+  // A champion that can't ascend: ascension doesn't add prestige.
+  const noAsc = db.champions.find((c) => !c.asc && c.p);
+  assert.equal(eng.prestige(noAsc, { rank: 5, asc: 2 }), noAsc.p[3]);
+  // A 6-star-only champion counts as weaker than a 7-star R4.
+  const six = db.champions.find((c) => !c.p && c.pm && c.st < 7);
+  const r = eng.scoreAttack(six.n, {}, { rosterEntry: { name: six.n, rank: 5, asc: 0 } }).reasons.find((x) => x.kind === "roster");
+  assert.ok(r && r.pts < 0, six.n);
+});
+
 test("describe groups abilities by buff/debuff/passive", () => {
   const d = eng.describe("Hit-Monkey");
   assert.ok(d.abilities.debuffs.includes("Bleed"));

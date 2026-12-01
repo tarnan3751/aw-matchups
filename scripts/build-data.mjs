@@ -121,6 +121,11 @@ const champions = raw.data_champions.map((c) => {
   if (c.xability && c.xability.length) rec.xa = c.xability;
   if (c.defensive) rec.df = 1;
   if (c.ascend) rec.asc = 1;
+  // Prestige (PI) at 7-star [R4, R4 A1, R4 A2, R5, R5 A1, R5 A2] (0 where it
+  // can't ascend), the champion's top prestige, and its highest star level.
+  if (c.pi_74) rec.p = [c.pi_74, c.pi_74_a1 || 0, c.pi_74_a2 || 0, c.pi_75 || 0, c.pi_75_a1 || 0, c.pi_75_a2 || 0];
+  if (c.pi) rec.pm = c.pi;
+  if ((c.rarity || []).length) rec.st = Math.max(...c.rarity);
   // Basic hits (mediums, lights, heavy; mcoc.gg has no special-attack hits) by
   // type: [Contact Physical, Contact Energy, Projectile Physical, Projectile Energy].
   const hitCount = [0, 0, 0, 0];

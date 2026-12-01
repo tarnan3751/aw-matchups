@@ -29,8 +29,10 @@ export const WEIGHTS = {
   nodeBuffPunishCap: 8,
   classEdge: 5,
   tactic: 8,
-  rank5: 6,
+  rank5: 6,           // fallback when a champion has no prestige data
   ascLevel: 2,
+  piRef: 33210,       // roster strength: prestige relative to a typical 7-star R4...
+  piScale: 25,        // ...so R4 A2 ~ +4, R5 ~ +5, R5 A2 ~ +10, a 6-star-only champion ~ -12
   fightKnee: 40,       // path planner: fight scores count in full up to here...
   fightCurve: 10,      // ...and on a log curve above it: knee + curve * ln(1 + (score - knee) / curve)
   fightFloor: 25,      // path planner: fights scoring below this are penalised
@@ -467,12 +469,26 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
     return fightThreats(fight, opts).filter((t) => !t.handles(ai)).map((t) => t.label);
   }
 
+  // A roster champion's prestige from mcoc.gg: 7-star R4/R5 with ascension, or
+  // the top prestige of a champion that only goes to 6 stars. null if unknown.
+  function prestige(c, entry) {
+    if (!c || !entry) return null;
+    if (c.p && (entry.rank === 4 || entry.rank === 5)) {
+      const v = c.p[(entry.rank === 5 ? 3 : 0) + Math.min(2, entry.asc || 0)];
+      return v || c.p[entry.rank === 5 ? 3 : 0];
+    }
+    if (!c.p && c.pm && (c.st || 7) < 7) return c.pm;
+    return null;
+  }
+
   function rosterBonus(entry, reasons) {
     if (!entry) return 0;
-    let pts = 0;
-    if (entry.rank >= 5) pts += W.rank5;
-    pts += (entry.asc || 0) * W.ascLevel;
-    if (pts) reasons.push({ pts, text: `R${entry.rank}${entry.asc ? ` A${entry.asc}` : ""}`, kind: "roster" });
+    const pi = prestige(entry.champ || findChampion(entry.name), entry);
+    let pts;
+    if (pi) pts = Math.round(W.piScale * (pi / W.piRef - 1) * 10) / 10;
+    else pts = (entry.rank >= 5 ? W.rank5 : 0) + (entry.asc || 0) * W.ascLevel;
+    const label = `R${entry.rank}${entry.asc ? ` A${entry.asc}` : ""}${pi ? ` · ${pi.toLocaleString("en-US")} prestige` : ""}`;
+    if (pts) reasons.push({ pts, text: label, kind: "roster" });
     return pts;
   }
 
@@ -1135,6 +1151,6 @@ export function createEngine(db, nodeLibrary = { nodes: [] }, weights = WEIGHTS)
   return {
     db, weights: W, nodeLibrary,
     findChampion, searchChampions, abilityId, abilityName, effectBase, tagName, className, resolveNode, withPathNodes, fightThreats, unanswered,
-    scoreAttack, rankAttackers, planPath, teamScore, fightCredit, tacticNode, synergyHints, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
+    scoreAttack, rankAttackers, planPath, teamScore, fightCredit, tacticNode, prestige, synergyHints, scoreDefender, planDefense, attackPressure, parseNodeText, describe, tierFor,
   };
 }

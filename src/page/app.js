@@ -301,17 +301,38 @@ import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_T
   }
 
   // ---------- roster ----------
+  const addSel = new Set(); // champions ticked in "Add champions" (not saved)
+  const classButtons = (sel, act) => `<button type="button" data-act="${act}" data-c="0" aria-pressed="${!sel}">All</button>` +
+    [1, 2, 3, 4, 5, 6, 7].map((k) => `<button type="button" data-act="${act}" data-c="${k}" aria-pressed="${sel === k}">${classIcon({ c: k })}${esc(eng.className(k))}</button>`).join("");
   function renderRoster() {
+    const v = S.rosterView || (S.rosterView = { q: "", cls: 0, sort: "name", addCls: 0 });
     $("rosterTitle").textContent = `Roster · ${S.roster.length} champions`;
-    const groups = [5, 4, 3, 2, 1].map((r) => [r, S.roster.map((x, i) => ({ ...x, i })).filter((x) => x.rank === r).sort((a, b) => a.name.localeCompare(b.name))]).filter(([, l]) => l.length);
-    $("rosterList").innerHTML = groups.map(([r, l]) => `<div class="rgroup"><h3>Rank ${r}</h3><span class="note">${l.length} champion${l.length === 1 ? "" : "s"}</span></div><ul class="rlist">${l.map((x) => {
-      const c = champ(x.name);
-      return `<li>${dot(c)}<span class="n">${esc(x.name)}</span>
-        <select id="rr-${x.i}" data-act="rRank" data-i="${x.i}" aria-label="Rank for ${esc(x.name)}">${[5, 4, 3, 2, 1].map((v) => `<option${v === x.rank ? " selected" : ""}>${v}</option>`).join("")}</select>
-        <select id="ra-${x.i}" data-act="rAsc" data-i="${x.i}" aria-label="Ascension for ${esc(x.name)}">${[0, 1, 2].map((v) => `<option value="${v}"${v === (x.asc || 0) ? " selected" : ""}>${v ? "A" + v : "—"}</option>`).join("")}</select>
-        <button class="x" type="button" data-act="rDel" data-i="${x.i}" aria-label="Remove ${esc(x.name)}">×</button></li>`;
-    }).join("")}</ul>`).join("");
+    $("rosterClass").innerHTML = classButtons(v.cls, "rClass");
+    $("rosterSort").value = v.sort;
+    if ($("rosterFilter").value !== v.q) $("rosterFilter").value = v.q;
+    const q = v.q.trim().toLowerCase();
+    const rows = S.roster.map((x, i) => ({ ...x, i, c: champ(x.name) }))
+      .filter((r) => r.c && (!v.cls || r.c.c === v.cls) && (!q || r.c.n.toLowerCase().includes(q)))
+      .map((r) => ({ ...r, pi: eng.prestige(r.c, r) || 0 }));
+    rows.sort(v.sort === "pi" ? (a, b) => b.pi - a.pi || a.c.n.localeCompare(b.c.n)
+      : v.sort === "class" ? (a, b) => a.c.c - b.c.c || a.c.n.localeCompare(b.c.n)
+      : (a, b) => a.c.n.localeCompare(b.c.n));
+    $("rosterList").innerHTML = rows.map((r) => `<li class="rcard">${dot(r.c)}<div><b>${esc(r.c.n)}</b><span class="note">${r.pi ? r.pi.toLocaleString("en-US") + " prestige" : (r.c.st || 7) < 7 ? "6★ only" : "Prestige unknown"}</span>
+        <div class="ctl"><select id="rr-${r.i}" data-act="rRank" data-i="${r.i}" aria-label="Rank for ${esc(r.c.n)}">${[5, 4, 3, 2, 1].map((x) => `<option value="${x}"${x === r.rank ? " selected" : ""}>R${x}</option>`).join("")}</select>
+        <select id="ra-${r.i}" data-act="rAsc" data-i="${r.i}" aria-label="Ascension for ${esc(r.c.n)}"${r.c.asc ? "" : " disabled title=\"Can't ascend\""}>${[0, 1, 2].map((x) => `<option value="${x}"${x === (r.asc || 0) ? " selected" : ""}>${x ? "A" + x : "No asc"}</option>`).join("")}</select></div></div>
+        <button class="x" type="button" data-act="rDel" data-i="${r.i}" aria-label="Remove ${esc(r.c.n)}">×</button></li>`).join("") || `<li class="empty">No champions match.</li>`;
     $("rosterJson").value = JSON.stringify(S.roster, null, 1);
+    renderAddGrid();
+  }
+  function renderAddGrid() {
+    const v = S.rosterView;
+    $("addClass").innerHTML = classButtons(v.addCls, "aClass");
+    const q = ($("addFilter").value || "").trim().toLowerCase();
+    const pool = eng.db.champions.filter((c) => !rosterEntry(c) && (!v.addCls || c.c === v.addCls) && (!q || c.n.toLowerCase().includes(q) || (c.al || "").toLowerCase().includes(q)))
+      .sort((a, b) => a.n.localeCompare(b.n));
+    $("addGrid").innerHTML = pool.map((c) => `<li><button type="button" data-act="addToggle" data-id="${c.id}" aria-pressed="${addSel.has(c.id)}" title="${esc(c.n)}">${dot(c)}<span>${esc(c.n)}</span>${(c.st || 7) < 7 ? `<span class="six">6★ only</span>` : ""}</button></li>`).join("") || `<li class="note">Everyone matching is already in your roster.</li>`;
+    $("addBtn").textContent = addSel.size ? `Add ${addSel.size} selected` : "Add selected";
+    $("addBtn").disabled = !addSel.size;
   }
 
   // ---------- nodes ----------
@@ -481,6 +502,9 @@ import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_T
       if (act === "skipDef") { S.defExcluded = [...new Set([...S.defExcluded, t.dataset.n])]; return refresh(); }
       if (act === "unskipDef") { S.defExcluded = S.defExcluded.filter((x) => x !== t.dataset.n); return refresh(); }
       if (act === "rDel") { S.roster.splice(i, 1); return refresh(); }
+      if (act === "rClass") { S.rosterView.cls = Number(t.dataset.c); return refresh(); }
+      if (act === "aClass") { S.rosterView.addCls = Number(t.dataset.c); save(); return renderAddGrid(); }
+      if (act === "addToggle") { const id = Number(t.dataset.id); if (addSel.has(id)) addSel.delete(id); else addSel.add(id); t.setAttribute("aria-pressed", String(addSel.has(id))); $("addBtn").textContent = addSel.size ? `Add ${addSel.size} selected` : "Add selected"; $("addBtn").disabled = !addSel.size; return; }
       if (act === "editNode") { fillForm(nodeById(t.dataset.id)); $("nf-name").focus(); return; }
       if (act === "delCustom") { S.customNodes = S.customNodes.filter((c) => c.id !== t.dataset.id); rebuildLibrary(); return refresh(); }
     });
@@ -535,6 +559,7 @@ import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_T
       if (t.id === "allChamps") { S.all = t.checked; return refresh(); }
       if (t.id === "useSynergies") { S.synergies = t.checked; return refresh(); }
       if (t.id === "lookupInput") { S.lookup = t.value.trim(); return refresh(); }
+      if (t.id === "rosterSort") { S.rosterView.sort = t.value; return refresh(); }
     });
 
     $("clearPath").addEventListener("click", () => { S.fights = [{ defender: "", nodes: [], grants: [] }]; S.sel = 0; S.example = false; S.locked = []; refresh(); });
@@ -549,12 +574,20 @@ import { createEngine, NODE_TAGS, seasonNodes, seasonFight, seasonBans, SEASON_T
     });
 
     $("addBtn").addEventListener("click", () => {
-      const c = champ($("addName").value);
-      if (!c || !$("addName").value.trim()) { $("addMsg").textContent = "No champion with that name."; return; }
-      if (rosterEntry(c)) { $("addMsg").textContent = `${c.n} is already in your roster.`; return; }
-      S.roster.push({ name: c.n, stars: 7, rank: Number($("addRank").value), asc: Number($("addAsc").value) });
-      $("addMsg").textContent = ""; $("addName").value = ""; refresh();
+      const rank = Number($("addRank").value), asc = Number($("addAsc").value);
+      const added = [];
+      for (const id of addSel) {
+        const c = eng.findChampion(id);
+        if (!c || rosterEntry(c)) continue;
+        S.roster.push({ name: c.n, stars: 7, rank, asc: c.asc ? asc : 0 });
+        added.push(c.n);
+      }
+      addSel.clear();
+      refresh();
+      $("addMsg").textContent = added.length ? `Added ${added.length}: ${added.slice(0, 6).join(", ")}${added.length > 6 ? ", …" : ""}` : "";
     });
+    $("rosterFilter").addEventListener("input", () => { S.rosterView.q = $("rosterFilter").value; save(); renderRoster(); });
+    $("addFilter").addEventListener("input", () => renderAddGrid());
     $("rosterReset").addEventListener("click", () => { S.roster = clone(data.roster.champions); refresh(); });
     $("rosterCopy").addEventListener("click", () => copyText($("rosterJson").value, $("rosterMsg"), $("rosterJson")));
     $("rosterImport").addEventListener("click", () => {

@@ -42,7 +42,7 @@ Weights are in `WEIGHTS` in `src/engine.js`.
 | Node punishes contact (Thorns): share of your basic hits that are projectiles | up to +12, within the node's +18 |
 | Class advantage | ±5 |
 | Attacker tactic (champion has the tag) | +8, plus the tactic's effects |
-| R5 / ascension | +6 / +2 per level |
+| Roster strength: the champion's prestige at its rank and ascension (mcoc.gg), against a typical 7★ R4 | R4 A2 ≈ +4, R5 ≈ +5, R5 A2 ≈ +10, 6★-only ≈ −12 |
 
 Immunity and purify follow mcoc.gg's own immunity rules (the ones its immunity filter uses), exported with the data. For each effect they say which codes count as full immunity, partial (conditional, potency or duration), or a purify that clears it. So conditional Debuff immunity and Tranquilize count as partial immunity to Bleed, a non-DOT or non-stun purify doesn't clear a Stun, and a Bleed-only purify only clears Bleed. Conditional purifies count half. Only debuffs can be purified, so a defender's passives don't count, and mcoc.gg lists no purify for Power Drain, Burn or Steal.
 
